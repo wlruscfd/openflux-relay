@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/wlruscfd/openflux-server",
+  "commit": "5f59937e95c5e8796c678b3244bec48e5db063ba",
+  "module": "github.com/p1neappleXpress/OpenFlux",
+  "target": "internal/openflux",
+  "targetModule": "github.com/wlruscfd/openflux-relay/internal/openflux",
+  "directories": [
+    "netbind",
+    "network",
+    "nodetunnel",
+    "share",
+    "transport",
+    "utils"
+  ],
+  "exclude": [
+    "*_test.go",
+    "transport/ipc/*",
+    "transport/ktalk/cmd/*",
+    "transport/ktalktls/testdata/*",
+    "transport/manager/*",
+    "transport/phpbox/*",
+    "transport/script/cmd/*",
+    "transport/script/devhost/*",
+    "transport/script/js/*"
+  ]
+}
