@@ -3,10 +3,14 @@ package provision
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -46,11 +50,10 @@ func defaultOpenRemote(ctx context.Context, cfg *Config) (remoteRunner, error) {
 	hostKeyCallback := func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		fp := ssh.FingerprintSHA256(key)
 		if err := knownHosts(hostname, remote, key); err != nil {
-			if errors.Is(err, &knownhosts.KeyError{}) {
-				var keyErr *knownhosts.KeyError
-				if errors.As(err, &keyErr) && len(keyErr.Want) > 0 {
-					return fmt.Errorf("SSH host key mismatch for %s: got %s, expected %s; refusing to continue", hostname, fp, keyErr.Want[0].Key.Type())
-				}
+			var keyErr *knownhosts.KeyError
+			if errors.As(err, &keyErr) && len(keyErr.Want) > 0 {
+				expected := keyErr.Want[0].Key
+				return fmt.Errorf("SSH host key mismatch for %s: got %s (%s), expected %s (%s); refusing to continue", hostname, key.Type(), fp, expected.Type(), ssh.FingerprintSHA256(expected))
 			}
 			return fmt.Errorf("SSH host key rejected for %s (%s): %w; add only a verified key to known_hosts", hostname, fp, err)
 		}
@@ -64,6 +67,9 @@ func defaultOpenRemote(ctx context.Context, cfg *Config) (remoteRunner, error) {
 		Timeout:         20 * time.Second,
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
+	if algos := knownHostKeyAlgorithms(cfg.KnownHostsPath, addr); len(algos) > 0 {
+		clientCfg.HostKeyAlgorithms = algos
+	}
 	dialer := &net.Dialer{Timeout: 20 * time.Second, KeepAlive: 20 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -190,4 +196,103 @@ func filepathPosixDir(path string) string {
 		return path[:i]
 	}
 	return "/"
+}
+
+func knownHostKeyAlgorithms(knownHostsPath, addr string) []string {
+	data, err := os.ReadFile(knownHostsPath)
+	if err != nil {
+		return nil
+	}
+	host := addr
+	port := "22"
+	if h, p, err := net.SplitHostPort(addr); err == nil {
+		host, port = h, p
+	}
+	normalized := host
+	if port != "22" {
+		normalized = "[" + host + "]:" + port
+	}
+	candidates := []string{normalized}
+	if normalized != host {
+		candidates = append(candidates, host)
+	}
+	seen := map[string]bool{}
+	var algos []string
+	add := func(a ...string) {
+		for _, x := range a {
+			if x != "" && !seen[x] {
+				seen[x] = true
+				algos = append(algos, x)
+			}
+		}
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 3 {
+			continue
+		}
+		if !knownHostsPatternMatches(fields[0], candidates) {
+			continue
+		}
+		switch fields[1] {
+		case ssh.KeyAlgoED25519:
+			add(ssh.KeyAlgoED25519)
+		case ssh.KeyAlgoECDSA256:
+			add(ssh.KeyAlgoECDSA256)
+		case ssh.KeyAlgoECDSA384:
+			add(ssh.KeyAlgoECDSA384)
+		case ssh.KeyAlgoECDSA521:
+			add(ssh.KeyAlgoECDSA521)
+		case ssh.KeyAlgoRSA:
+			add(ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA)
+		case ssh.CertAlgoED25519v01:
+			add(ssh.CertAlgoED25519v01)
+		case ssh.CertAlgoECDSA256v01:
+			add(ssh.CertAlgoECDSA256v01)
+		case ssh.CertAlgoECDSA384v01:
+			add(ssh.CertAlgoECDSA384v01)
+		case ssh.CertAlgoECDSA521v01:
+			add(ssh.CertAlgoECDSA521v01)
+		case ssh.CertAlgoRSASHA256v01:
+			add(ssh.CertAlgoRSASHA512v01, ssh.CertAlgoRSASHA256v01)
+		}
+	}
+	return algos
+}
+
+func knownHostsPatternMatches(pattern string, candidates []string) bool {
+	if strings.HasPrefix(pattern, "|1|") {
+		parts := strings.Split(pattern, "|")
+		if len(parts) != 4 {
+			return false
+		}
+		salt, err1 := base64.StdEncoding.DecodeString(parts[2])
+		hash, err2 := base64.StdEncoding.DecodeString(parts[3])
+		if err1 != nil || err2 != nil {
+			return false
+		}
+		for _, c := range candidates {
+			mac := hmac.New(sha1.New, salt)
+			mac.Write([]byte(c))
+			if hmac.Equal(mac.Sum(nil), hash) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, pat := range strings.Split(pattern, ",") {
+		for _, c := range candidates {
+			if pat == c {
+				return true
+			}
+			if ok, _ := path.Match(pat, c); ok {
+				return true
+			}
+		}
+	}
+	return false
 }

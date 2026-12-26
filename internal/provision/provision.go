@@ -244,20 +244,51 @@ func Plan(ctx context.Context, cfg *Config) (*PlanResult, error) {
 	}
 	caddyActive := serviceActive(ctx, r, caddyUnit+".service")
 	singActive := serviceActive(ctx, r, singBoxUnit+".service")
-	if cf := hasForeignListener(tcp, httpsP, caddyActive); cf != nil {
-		cf.Protocol = "tcp"
-		plan.Conflicts = append(plan.Conflicts, *cf)
-		plan.Diagnostics = append(plan.Diagnostics, fmt.Sprintf("TCP %d is busy: %s", httpsP, cf.Detail))
+	existingCaddyTCP := findCaddyListener(tcp, httpsP)
+	existingCaddyUDP := findCaddyListener(udp, c.QUICPort)
+	existingMode := false
+	if !caddyActive && (existingCaddyTCP != nil || existingCaddyUDP != nil) && c.CaddyMode != CaddyModeClean {
+		existingMode = true
 	}
-	if cf := hasForeignListener(udp, c.QUICPort, singActive); cf != nil {
-		cf.Protocol = "udp"
-		plan.Conflicts = append(plan.Conflicts, *cf)
-		plan.Diagnostics = append(plan.Diagnostics, fmt.Sprintf("UDP %d is busy: %s", c.QUICPort, cf.Detail))
+	if c.CaddyMode == CaddyModeExisting && !caddyActive {
+		existingMode = true
 	}
-	if len(plan.Conflicts) == 0 {
-		plan.Checks = append(plan.Checks, Check{Name: "ports", OK: true, Detail: fmt.Sprintf("TCP %d and UDP %d are available", httpsP, c.QUICPort)})
+	if existingMode {
+		caddyInfo, err := inspectExistingCaddy(ctx, r, &c)
+		if err != nil {
+			plan.Checks = append(plan.Checks, Check{Name: "existing-caddy", OK: false, Detail: err.Error()})
+		} else {
+			if err := planExistingCaddyChecks(ctx, r, &c, plan, tcp, udp, httpsP, caddyInfo, existingCaddyTCP, existingCaddyUDP); err != nil {
+				return nil, err
+			}
+		}
+		plan.Steps = []string{
+			"strict SSH preflight with known_hosts and host key verification",
+			"inspect existing Caddy on shared TCP/UDP 443: version, forward_proxy module, Caddyfile, systemd unit, HTTP/3 listener",
+			"check DNS, test domain and existing Caddy isolation; never stop or replace running Caddy",
+			"backup existing Caddyfile and isolated OpenFlux Relay test paths",
+			"deploy " + strconv.Itoa(len(templateFiles())) + " original lightweight site templates and selection script",
+			"write isolated import snippet with static site and authenticated HTTP/3 forward_proxy CONNECT route",
+			"validate combined Caddyfile with existing caddy binary, safe reload, verify active service and neighbouring sites",
+			"verify normal HTTPS/HTTP3, authorized Naive+QUIC and rejection of invalid credentials; rollback restores exact Caddyfile",
+		}
 	} else {
-		plan.Checks = append(plan.Checks, Check{Name: "ports", OK: false, Detail: "public port conflict; no foreign service will be stopped"})
+		plan.CaddyMode = CaddyModeClean
+		if cf := hasForeignListener(tcp, httpsP, caddyActive); cf != nil {
+			cf.Protocol = "tcp"
+			plan.Conflicts = append(plan.Conflicts, *cf)
+			plan.Diagnostics = append(plan.Diagnostics, fmt.Sprintf("TCP %d is busy: %s", httpsP, cf.Detail))
+		}
+		if cf := hasForeignListener(udp, c.QUICPort, singActive); cf != nil {
+			cf.Protocol = "udp"
+			plan.Conflicts = append(plan.Conflicts, *cf)
+			plan.Diagnostics = append(plan.Diagnostics, fmt.Sprintf("UDP %d is busy: %s", c.QUICPort, cf.Detail))
+		}
+		if len(plan.Conflicts) == 0 {
+			plan.Checks = append(plan.Checks, Check{Name: "ports", OK: true, Detail: fmt.Sprintf("TCP %d and UDP %d are available", httpsP, c.QUICPort)})
+		} else {
+			plan.Checks = append(plan.Checks, Check{Name: "ports", OK: false, Detail: "public port conflict; no foreign service will be stopped"})
+		}
 	}
 
 	dnsCheck := checkDNS(&c)
@@ -282,22 +313,23 @@ func Plan(ctx context.Context, cfg *Config) (*PlanResult, error) {
 	} else {
 		plan.Checks = append(plan.Checks, Check{Name: "sing-box-asset", OK: false, Detail: "no pinned asset for " + plan.Arch})
 	}
-	if _, err := findAsset(caddyAssets, "linux", plan.Arch); err != nil {
-		plan.Checks = append(plan.Checks, Check{Name: "caddy-asset", OK: false, Detail: err.Error()})
-	} else {
-		plan.Checks = append(plan.Checks, Check{Name: "caddy-asset", OK: true, Detail: "Caddy " + CaddyVersion + " " + plan.Arch + " pinned"})
-	}
-
-	if c.TLSCertPath != "" {
-		certOK, _ := remoteFileExists(ctx, r, c.TLSCertPath)
-		keyOK, _ := remoteFileExists(ctx, r, c.TLSKeyPath)
-		if certOK && keyOK {
-			plan.Checks = append(plan.Checks, Check{Name: "tls-files", OK: true, Detail: c.TLSCertPath + ", " + c.TLSKeyPath})
+	if !existingMode {
+		if _, err := findAsset(caddyAssets, "linux", plan.Arch); err != nil {
+			plan.Checks = append(plan.Checks, Check{Name: "caddy-asset", OK: false, Detail: err.Error()})
 		} else {
-			plan.Checks = append(plan.Checks, Check{Name: "tls-files", OK: false, Detail: "configured TLS certificate/key not found on server"})
+			plan.Checks = append(plan.Checks, Check{Name: "caddy-asset", OK: true, Detail: "Caddy " + CaddyVersion + " " + plan.Arch + " pinned"})
 		}
-	} else {
-		plan.Checks = append(plan.Checks, Check{Name: "tls-mode", OK: true, Detail: "Caddy automatic public ACME certificate (TLS-ALPN-01 on TCP 443)"})
+		if c.TLSCertPath != "" {
+			certOK, _ := remoteFileExists(ctx, r, c.TLSCertPath)
+			keyOK, _ := remoteFileExists(ctx, r, c.TLSKeyPath)
+			if certOK && keyOK {
+				plan.Checks = append(plan.Checks, Check{Name: "tls-files", OK: true, Detail: c.TLSCertPath + ", " + c.TLSKeyPath})
+			} else {
+				plan.Checks = append(plan.Checks, Check{Name: "tls-files", OK: false, Detail: "configured TLS certificate/key not found on server"})
+			}
+		} else {
+			plan.Checks = append(plan.Checks, Check{Name: "tls-mode", OK: true, Detail: "Caddy automatic public ACME certificate (TLS-ALPN-01 on TCP 443)"})
+		}
 	}
 
 	existing, _ := remoteFileExists(ctx, r, remoteRoot+"/.installed")
@@ -390,6 +422,9 @@ func Apply(ctx context.Context, cfg *Config, plan *PlanResult) (*Result, error) 
 	tcp, udp, err := getListeners(ctx, r)
 	if err != nil {
 		return &Result{OK: false, Action: "apply", DryRun: false, Domain: c.Domain}, err
+	}
+	if plan.CaddyMode == CaddyModeExisting {
+		return applyExistingCaddy(ctx, r, &c, plan)
 	}
 	var conflicts []Conflict
 	if cf := hasForeignListener(tcp, httpsPort(&c), serviceActive(ctx, r, caddyUnit+".service")); cf != nil {
@@ -694,8 +729,10 @@ func rollbackWithRemote(ctx context.Context, r remoteRunner, cfg *Config) (*Resu
 		return &Result{OK: false, Action: "rollback"}, fmt.Errorf("parse rollback manifest: %w", err)
 	}
 	res := &Result{OK: true, Action: "rollback", Domain: cfg.Domain, BackupDir: manifest.BackupDir}
-	if _, errOut, err := r.Run(ctx, fmt.Sprintf("systemctl disable --now %s %s >/dev/null 2>&1 || true; systemctl stop %s %s >/dev/null 2>&1 || true", shellQuote(singBoxUnit+".service"), shellQuote(certSyncUnit+".timer"), shellQuote(singBoxUnit+".service"), shellQuote(caddyUnit+".service"))); err != nil {
-		return res, fmt.Errorf("stop services: %w: %s", err, strings.TrimSpace(errOut))
+	if manifest.CaddyMode != CaddyModeExisting {
+		if _, errOut, err := r.Run(ctx, fmt.Sprintf("systemctl disable --now %s %s >/dev/null 2>&1 || true; systemctl stop %s %s >/dev/null 2>&1 || true", shellQuote(singBoxUnit+".service"), shellQuote(certSyncUnit+".timer"), shellQuote(singBoxUnit+".service"), shellQuote(caddyUnit+".service"))); err != nil {
+			return res, fmt.Errorf("stop services: %w: %s", err, strings.TrimSpace(errOut))
+		}
 	}
 	for i := len(manifest.Entries) - 1; i >= 0; i-- {
 		e := manifest.Entries[i]
@@ -713,6 +750,11 @@ func rollbackWithRemote(ctx context.Context, r remoteRunner, cfg *Config) (*Resu
 				return res, fmt.Errorf("remove %s: %w: %s", e.Path, err, strings.TrimSpace(errOut))
 			}
 			res.Removed = append(res.Removed, e.Path)
+		}
+	}
+	if manifest.CaddyMode == CaddyModeExisting && manifest.CaddyService != "" {
+		if _, errOut, err := r.Run(ctx, "systemctl reload "+shellQuote(manifest.CaddyService)); err != nil {
+			return res, fmt.Errorf("reload existing Caddy after rollback: %w: %s", err, strings.TrimSpace(errOut))
 		}
 	}
 	_, _, _ = r.Run(ctx, "systemctl daemon-reload >/dev/null 2>&1 || true")

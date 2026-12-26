@@ -117,6 +117,18 @@ func normalizeConfig(cfg *Config) error {
 	if (cfg.TLSCertPath == "") != (cfg.TLSKeyPath == "") {
 		return errors.New("tls_cert_path and tls_key_path must be set together")
 	}
+	cfg.CaddyMode = strings.ToLower(strings.TrimSpace(cfg.CaddyMode))
+	if cfg.CaddyMode == "" {
+		cfg.CaddyMode = CaddyModeAuto
+	}
+	switch cfg.CaddyMode {
+	case CaddyModeAuto, CaddyModeClean, CaddyModeExisting:
+	default:
+		return fmt.Errorf("invalid caddy_mode %q (use auto, clean or existing)", cfg.CaddyMode)
+	}
+	if cfg.CaddyMode == CaddyModeExisting && cfg.Domain == "" {
+		return errors.New("domain is required for existing caddy mode")
+	}
 	if cfg.StateDir == "" {
 		base, err := os.UserConfigDir()
 		if err != nil || base == "" {

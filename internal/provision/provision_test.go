@@ -6,13 +6,16 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -30,19 +33,29 @@ import (
 )
 
 type fakeRemote struct {
-	mu          sync.Mutex
-	files       map[string][]byte
-	modes       map[string]uint32
-	tcp         string
-	udp         string
-	services    map[string]bool
-	failRestart map[string]bool
-	commands    []string
-	fingerprint string
+	mu                sync.Mutex
+	files             map[string][]byte
+	modes             map[string]uint32
+	tcp               string
+	udp               string
+	services          map[string]bool
+	failRestart       map[string]bool
+	commands          []string
+	fingerprint       string
+	caddyDetected     bool
+	caddyForwardProxy bool
+	caddyVersion      string
+	caddyConfig       string
+	caddyService      string
+	caddyGroup        string
+	failValidate      bool
+	failReload        bool
+	caddyReloads      int
+	caddyStops        int
 }
 
 func newFakeRemote() *fakeRemote {
-	return &fakeRemote{files: map[string][]byte{}, modes: map[string]uint32{}, services: map[string]bool{}, failRestart: map[string]bool{}, fingerprint: "SHA256:fakehostkey"}
+	return &fakeRemote{files: map[string][]byte{}, modes: map[string]uint32{}, services: map[string]bool{}, failRestart: map[string]bool{}, fingerprint: "SHA256:fakehostkey", caddyVersion: "v2.11.7", caddyConfig: "/etc/caddy/Caddyfile", caddyService: "caddy.service", caddyGroup: "caddy"}
 }
 
 func (f *fakeRemote) HostKeyFingerprint() string { return f.fingerprint }
@@ -73,15 +86,48 @@ func (f *fakeRemote) Run(ctx context.Context, script string) (string, string, er
 	switch {
 	case strings.Contains(script, "uname -s") && strings.Contains(script, "uname -m"):
 		return "os=Linux\narch=x86_64\nuid=0\nsystemctl=/usr/bin/systemctl\nss=/usr/bin/ss\n", "", nil
+	case strings.Contains(script, "OFX-INSPECT-CADDY"):
+		detected := "0"
+		if f.caddyDetected {
+			detected = "1"
+		}
+		fp := "0"
+		if f.caddyForwardProxy {
+			fp = "1"
+		}
+		return "detected=" + detected + "\npid=" + func() string {
+			if f.caddyDetected {
+				return "73980"
+			}
+			return ""
+		}() + "\nbinary=/usr/bin/caddy\nversion=" + f.caddyVersion + "\nforward_proxy=" + fp + "\nconfig=" + f.caddyConfig + "\nservice=" + f.caddyService + "\nuser=caddy\ngroup=" + f.caddyGroup + "\nconfig_mode=644\n", "", nil
 	case strings.Contains(script, "--udp--"):
 		return f.tcp + "\n--udp--\n" + f.udp, "", nil
 	case strings.Contains(script, "systemctl is-active"):
 		args := quoteArgs(script)
 		unit := args[len(args)-1]
-		if f.services[unit] {
+		if f.services[unit] || (f.caddyDetected && unit == f.caddyService) {
 			return "active\n", "", nil
 		}
 		return "inactive\n", "", nil
+	case strings.Contains(script, " validate --config "):
+		if f.failValidate {
+			return "", "validate failed: synthetic caddy error", errors.New("exit status 1")
+		}
+		return "Valid configuration\n", "", nil
+	case strings.Contains(script, "systemctl reload "):
+		args := quoteArgs(script)
+		unit := args[len(args)-1]
+		if unit == f.caddyService {
+			f.caddyReloads++
+			if f.failReload {
+				return "", "reload failed", errors.New("exit status 1")
+			}
+		}
+		return "", "", nil
+	case strings.Contains(script, "systemctl stop '"+f.caddyService+"'") || strings.Contains(script, "systemctl stop \\\""+f.caddyService+"\\\""):
+		f.caddyStops++
+		return "", "", nil
 	case strings.Contains(script, "if [ -e "):
 		args := quoteArgs(script)
 		path := args[0]
@@ -680,6 +726,10 @@ func startTestSSHServer(t *testing.T, knownHostsAddr string, authorized ssh.Publ
 		},
 	}
 	serverCfg.AddHostKey(hostSigner)
+	extraKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if extraSigner, err := ssh.NewSignerFromKey(extraKey); err == nil {
+		serverCfg.AddHostKey(extraSigner)
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -714,8 +764,9 @@ func startTestSSHServer(t *testing.T, knownHostsAddr string, authorized ssh.Publ
 						for req := range requests {
 							if req.Type == "exec" {
 								_ = req.Reply(true, nil)
-								ch.Write([]byte("hello-from-ssh\n"))
-								ch.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
+								_, _ = ch.Write([]byte("hello-from-ssh\n"))
+								_, _ = ch.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
+								_, _ = io.Copy(io.Discard, ch)
 								return
 							}
 							_ = req.Reply(false, nil)
@@ -790,5 +841,187 @@ func TestRunCLISecretFlagRejected(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "flag provided but not defined") {
 		t.Fatalf("unexpected stderr: %s", errOut.String())
+	}
+}
+
+func setupSharedCaddyFake(t *testing.T, forwardProxy bool) (*fakeRemote, *Config, string, func()) {
+	t.Helper()
+	fake, cfg, cleanup := setupFakeApplyEnv(t)
+	original := []byte("neighbor.test {\n\theader {\n\t\tX-Frame-Options DENY\n\t}\n\treverse_proxy 127.0.0.1:8080\n}\n")
+	fake.caddyDetected = true
+	fake.caddyForwardProxy = forwardProxy
+	fake.files[fake.caddyConfig] = append([]byte{}, original...)
+	fake.services[fake.caddyService] = true
+	fake.tcp = "LISTEN 0 4096 *:443 *:* users:((\\\"caddy\\\",pid=73980,fd=7))\\nLISTEN 0 4096 *:80 *:* users:((\\\"caddy\\\",pid=73980,fd=6))"
+	fake.udp = "UNCONN 0 0 *:443 *:* users:((\\\"caddy\\\",pid=73980,fd=8))"
+	cfg.CaddyMode = CaddyModeAuto
+	cfg.CaddyfilePath = fake.caddyConfig
+	cfg.CaddyService = fake.caddyService
+	return fake, cfg, string(original), cleanup
+}
+
+func TestExistingCaddyPlanAndApplyPreservesNeighbor(t *testing.T) {
+	fake, cfg, original, cleanup := setupSharedCaddyFake(t, true)
+	defer cleanup()
+	plan, err := Plan(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.Ready {
+		t.Fatalf("shared Caddy plan should be ready, checks=%+v diagnostics=%v conflicts=%+v", plan.Checks, plan.Diagnostics, plan.Conflicts)
+	}
+	if plan.CaddyMode != CaddyModeExisting || !plan.CaddyForwardProxy || !plan.CaddyHTTP3 || len(plan.Conflicts) != 0 {
+		t.Fatalf("unexpected shared plan: %+v", plan)
+	}
+	res, err := Apply(context.Background(), cfg, plan)
+	if err != nil || !res.OK {
+		t.Fatalf("shared apply failed: %v %+v", err, res)
+	}
+	newCaddyfile := string(fake.files[cfg.CaddyfilePath])
+	if !strings.HasPrefix(newCaddyfile, original) {
+		t.Fatalf("existing Caddyfile content changed outside managed block:\n%s", newCaddyfile)
+	}
+	if !strings.Contains(newCaddyfile, "# BEGIN openflux-relay managed relay.test") || !strings.Contains(newCaddyfile, "import /etc/openflux-relay/caddy-relay.test.caddy") {
+		t.Fatalf("managed import block missing:\n%s", newCaddyfile)
+	}
+	snippet := string(fake.files["/etc/openflux-relay/caddy-relay.test.caddy"])
+	for _, want := range []string{"https://relay.test", "root * /opt/openflux-relay/site", "file_server", ":443", "method CONNECT", "forward_proxy", "basic_auth", "hide_ip", "hide_via"} {
+		if !strings.Contains(snippet, want) {
+			t.Fatalf("snippet missing %q:\n%s", want, snippet)
+		}
+	}
+	if strings.Contains(snippet, "hosts relay.test") {
+		t.Fatalf("CONNECT-only route should not pass domain CONNECT to file_server via hosts:\n%s", snippet)
+	}
+	if strings.Count(snippet, "method CONNECT") != 2 || strings.Count(snippet, "forward_proxy") != 2 {
+		t.Fatalf("expected CONNECT forward_proxy route on both domain vhost and catch-all listener:\n%s", snippet)
+	}
+	if strings.Contains(snippet, "fallback") || strings.Contains(snippet, "reverse_proxy") {
+		t.Fatalf("shared snippet must use forward_proxy, not reverse_proxy/fallback:\n%s", snippet)
+	}
+	if fake.caddyReloads != 1 || fake.caddyStops != 0 {
+		t.Fatalf("expected one safe reload and no stop, reloads=%d stops=%d", fake.caddyReloads, fake.caddyStops)
+	}
+	if _, ok := fake.files[remoteRoot+"/bin/sing-box"]; ok {
+		t.Fatal("shared apply should not install/replace server sing-box binary")
+	}
+	firstCaddyfile := append([]byte{}, fake.files[cfg.CaddyfilePath]...)
+	firstSnippet := append([]byte{}, fake.files["/etc/openflux-relay/caddy-relay.test.caddy"]...)
+	plan2, err := Plan(context.Background(), cfg)
+	if err != nil || !plan2.Ready || plan2.CaddyMode != CaddyModeExisting || !plan2.Existing {
+		t.Fatalf("repeat shared plan failed: %v %+v", err, plan2)
+	}
+	if _, err := Apply(context.Background(), cfg, plan2); err != nil {
+		t.Fatal(err)
+	}
+	if fake.caddyReloads != 1 {
+		t.Fatalf("idempotent repeat must not reload existing Caddy again, reloads=%d", fake.caddyReloads)
+	}
+	if string(fake.files[cfg.CaddyfilePath]) != string(firstCaddyfile) || string(fake.files["/etc/openflux-relay/caddy-relay.test.caddy"]) != string(firstSnippet) {
+		t.Fatal("repeat shared apply changed Caddy config")
+	}
+	rb, err := Rollback(context.Background(), cfg)
+	if err != nil || !rb.OK {
+		t.Fatalf("shared rollback failed: %v %+v", err, rb)
+	}
+	if got := string(fake.files[cfg.CaddyfilePath]); got != original {
+		t.Fatalf("rollback did not restore exact original Caddyfile:\nwant=%q\ngot=%q", original, got)
+	}
+	if _, ok := fake.files["/etc/openflux-relay/caddy-relay.test.caddy"]; ok {
+		t.Fatal("rollback left managed snippet behind")
+	}
+	if fake.caddyStops != 0 {
+		t.Fatalf("shared mode must never stop existing Caddy, stops=%d", fake.caddyStops)
+	}
+	if fake.caddyReloads != 2 {
+		t.Fatalf("expected rollback reload, reloads=%d", fake.caddyReloads)
+	}
+}
+
+func TestExistingCaddyModuleMissingIsBlockerNotPortStop(t *testing.T) {
+	fake, cfg, _, cleanup := setupSharedCaddyFake(t, false)
+	defer cleanup()
+	plan, err := Plan(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Ready {
+		t.Fatal("plan must not be ready when forward_proxy module is missing")
+	}
+	if plan.CaddyMode != CaddyModeExisting || len(plan.Conflicts) != 0 {
+		t.Fatalf("busy 443 should not be a generic port conflict in shared mode: %+v", plan.Conflicts)
+	}
+	if !strings.Contains(strings.Join(plan.Diagnostics, " "), "http.handlers.forward_proxy") {
+		t.Fatalf("missing module diagnostic not present: %v", plan.Diagnostics)
+	}
+	for _, ch := range plan.Checks {
+		if ch.Name == "forward-proxy" && ch.OK {
+			t.Fatal("forward-proxy check must be false")
+		}
+	}
+	if fake.caddyStops != 0 {
+		t.Fatal("preflight must not stop Caddy")
+	}
+}
+
+func TestExistingCaddyRequiresHTTP3Listener(t *testing.T) {
+	fake, cfg, _, cleanup := setupSharedCaddyFake(t, true)
+	defer cleanup()
+	fake.udp = ""
+	plan, err := Plan(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Ready || plan.CaddyHTTP3 {
+		t.Fatalf("plan must require existing Caddy UDP/HTTP3 listener: %+v", plan)
+	}
+	if !strings.Contains(strings.Join(plan.Diagnostics, " "), "HTTP/3") {
+		t.Fatalf("missing HTTP/3 diagnostic: %v", plan.Diagnostics)
+	}
+}
+
+func TestExistingCaddyValidateFailureRollsBackConfig(t *testing.T) {
+	fake, cfg, original, cleanup := setupSharedCaddyFake(t, true)
+	defer cleanup()
+	fake.failValidate = true
+	plan, err := Plan(context.Background(), cfg)
+	if err != nil || !plan.Ready {
+		t.Fatalf("plan failed: %v %+v", err, plan)
+	}
+	res, err := Apply(context.Background(), cfg, plan)
+	if err == nil || res == nil || res.OK {
+		t.Fatalf("expected apply failure on validate error: %v %+v", err, res)
+	}
+	if got := string(fake.files[cfg.CaddyfilePath]); got != original {
+		t.Fatalf("validation failure changed existing Caddyfile: %q", got)
+	}
+	if _, ok := fake.files["/etc/openflux-relay/caddy-relay.test.caddy"]; ok {
+		t.Fatal("validation failure left snippet behind")
+	}
+	if fake.caddyStops != 0 {
+		t.Fatalf("rollback must not stop existing Caddy, stops=%d", fake.caddyStops)
+	}
+}
+
+func TestExistingCaddyReloadFailureRollsBackConfig(t *testing.T) {
+	fake, cfg, original, cleanup := setupSharedCaddyFake(t, true)
+	defer cleanup()
+	fake.failReload = true
+	plan, err := Plan(context.Background(), cfg)
+	if err != nil || !plan.Ready {
+		t.Fatalf("plan failed: %v %+v", err, plan)
+	}
+	res, err := Apply(context.Background(), cfg, plan)
+	if err == nil || res == nil || res.OK {
+		t.Fatalf("expected apply failure on reload error: %v %+v", err, res)
+	}
+	if got := string(fake.files[cfg.CaddyfilePath]); got != original {
+		t.Fatalf("reload failure did not restore Caddyfile: %q", got)
+	}
+	if _, ok := fake.files["/etc/openflux-relay/caddy-relay.test.caddy"]; ok {
+		t.Fatal("reload failure left snippet behind")
+	}
+	if fake.caddyStops != 0 {
+		t.Fatal("shared rollback stopped existing Caddy")
 	}
 }

@@ -27,6 +27,10 @@ type Config struct {
 	TLSRootCAs    string `json:"tls_root_cas,omitempty"`
 	NaiveUsername string `json:"naive_username,omitempty"`
 	NaivePassword string `json:"naive_password,omitempty"`
+
+	CaddyMode     string `json:"caddy_mode,omitempty"`
+	CaddyfilePath string `json:"caddyfile_path,omitempty"`
+	CaddyService  string `json:"caddy_service,omitempty"`
 }
 
 type Check struct {
@@ -43,21 +47,27 @@ type Conflict struct {
 }
 
 type PlanResult struct {
-	Ready       bool       `json:"ready"`
-	DryRun      bool       `json:"dry_run"`
-	Domain      string     `json:"domain"`
-	ServerAddr  string     `json:"server_addr"`
-	OS          string     `json:"os,omitempty"`
-	Arch        string     `json:"arch,omitempty"`
-	TemplateID  string     `json:"template_id,omitempty"`
-	Existing    bool       `json:"existing"`
-	SSHHostKey  string     `json:"ssh_host_key,omitempty"`
-	Checks      []Check    `json:"checks"`
-	Conflicts   []Conflict `json:"conflicts,omitempty"`
-	Diagnostics []string   `json:"diagnostics,omitempty"`
-	Steps       []string   `json:"steps,omitempty"`
-	BackupDir   string     `json:"backup_dir,omitempty"`
-	GeneratedAt string     `json:"generated_at"`
+	Ready             bool       `json:"ready"`
+	DryRun            bool       `json:"dry_run"`
+	Domain            string     `json:"domain"`
+	ServerAddr        string     `json:"server_addr"`
+	OS                string     `json:"os,omitempty"`
+	Arch              string     `json:"arch,omitempty"`
+	TemplateID        string     `json:"template_id,omitempty"`
+	Existing          bool       `json:"existing"`
+	CaddyMode         string     `json:"caddy_mode,omitempty"`
+	CaddyVersion      string     `json:"caddy_version,omitempty"`
+	CaddyConfigPath   string     `json:"caddy_config_path,omitempty"`
+	CaddyService      string     `json:"caddy_service,omitempty"`
+	CaddyForwardProxy bool       `json:"caddy_forward_proxy"`
+	CaddyHTTP3        bool       `json:"caddy_http3"`
+	SSHHostKey        string     `json:"ssh_host_key,omitempty"`
+	Checks            []Check    `json:"checks"`
+	Conflicts         []Conflict `json:"conflicts,omitempty"`
+	Diagnostics       []string   `json:"diagnostics,omitempty"`
+	Steps             []string   `json:"steps,omitempty"`
+	BackupDir         string     `json:"backup_dir,omitempty"`
+	GeneratedAt       string     `json:"generated_at"`
 }
 
 type Profile struct {
@@ -159,6 +169,9 @@ type applyManifest struct {
 	Entries          []manifestEntry `json:"entries"`
 	Services         []string        `json:"services"`
 	PreviousServices map[string]bool `json:"previous_services,omitempty"`
+	CaddyMode        string          `json:"caddy_mode,omitempty"`
+	CaddyService     string          `json:"caddy_service,omitempty"`
+	CaddyfilePath    string          `json:"caddyfile_path,omitempty"`
 }
 
 type runnerFactory func(ctx context.Context, cfg *Config) (remoteRunner, error)

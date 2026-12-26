@@ -40,6 +40,9 @@ func RunCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 	fs.StringVar(&cfg.TLSRootCAs, "tls-roots", "", "custom CA file for local verification fixtures")
 	fs.StringVar(&cfg.NaiveUsername, "naive-user", "", "Naive username override")
 	fs.StringVar(&passwordFile, "naive-password-file", "", "file containing Naive password (never pass secrets in argv)")
+	fs.StringVar(&cfg.CaddyMode, "caddy-mode", "", "caddy mode: auto, clean or existing")
+	fs.StringVar(&cfg.CaddyfilePath, "caddyfile", "", "existing Caddyfile path for shared Caddy mode")
+	fs.StringVar(&cfg.CaddyService, "caddy-service", "", "existing Caddy systemd service for shared Caddy mode")
 	fs.BoolVar(&doVerify, "verify-only", false, "alias for --verify")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {

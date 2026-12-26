@@ -133,7 +133,7 @@ func Verify(ctx context.Context, cfg *Config) (*VerifyResult, error) {
 	if wrongErr != nil {
 		res.RejectedAuth = AuthCheck{OK: false, Error: wrongErr.Error()}
 	} else {
-		rejected := !wrong.http.OK && (wrong.status == http.StatusProxyAuthRequired || wrong.status == http.StatusUnauthorized || wrong.requestFailed)
+		rejected := !wrong.http.OK && (wrong.status == http.StatusProxyAuthRequired || wrong.status == http.StatusUnauthorized)
 		res.RejectedAuth = AuthCheck{
 			OK:           rejected,
 			Rejected:     rejected,
