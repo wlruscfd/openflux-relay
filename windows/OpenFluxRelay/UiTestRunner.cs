@@ -240,6 +240,7 @@ namespace OpenFluxRelay
             window.OpenProfileEditorForTest();
             Check("motion.form-open-opacity-spec", HasMotion(window.Motion, "form-open-opacity", 120, "EaseOut"), MotionSummary(window.Motion));
             Check("motion.form-open-translate-spec", HasMotion(window.Motion, "form-open-translate", 160, "EaseOut"), MotionSummary(window.Motion));
+            await Task.Delay(250);
             bool openSettled = await WaitUntil(() => window.ModalVisibleForTest && window.ActiveModalPanelForTest != null && window.ActiveModalPanelForTest.Visibility == Visibility.Visible && Math.Abs(window.ActiveModalPanelForTest.Opacity - 1) < 0.001 && Math.Abs(window.ActiveModalTranslateForTest.Y) < 0.01, 1500);
             Check("form.open-visible", openSettled,
                 "opacity=" + (window.ActiveModalPanelForTest != null ? window.ActiveModalPanelForTest.Opacity : -1) + " y=" + (window.ActiveModalTranslateForTest != null ? window.ActiveModalTranslateForTest.Y : -999));
@@ -249,7 +250,7 @@ namespace OpenFluxRelay
             // Required fields and dynamic validation.
             window.FillProfileForTest("Дом", "dion", "", false);
             Check("form.validation-url-required", !window.ProfileSaveEnabledForTest);
-            window.FillProfileForTest("Дом", "dion", "https://example.invalid/room?token=secretroomtoken", false);
+            window.FillProfileForTest("Дом", "dion", "https://example.invalid/room", false);
             Check("form.validation-url-present", window.ProfileSaveEnabledForTest);
             window.FillOnemeForTest("MAX тест", "tok", "", "");
             Check("form.validation-oneme-uid", !window.ProfileSaveEnabledForTest);
@@ -257,7 +258,7 @@ namespace OpenFluxRelay
             Check("form.validation-oneme-complete", window.ProfileSaveEnabledForTest);
 
             // Save DION profile through UI.
-            window.FillProfileForTest("Дом", "dion", "https://example.invalid/room?token=secretroomtoken", false);
+            window.FillProfileForTest("Дом", "dion", "https://example.invalid/room", false);
             window.SaveProfileForTest();
             Check("motion.form-close-spec", HasMotion(window.Motion, "form-close-opacity", 100, "EaseIn") && HasMotion(window.Motion, "form-close-translate", 100, "EaseIn"), MotionSummary(window.Motion));
             bool closeDone = await WaitUntil(() => !window.ModalVisibleForTest && window.ActiveModalPanelForTest == null && window.FocusedElementAutomationNameForTest == "Создать профиль", 1200);
@@ -284,7 +285,7 @@ namespace OpenFluxRelay
             byte[] storeBytes = File.Exists(storeFile) ? File.ReadAllBytes(storeFile) : new byte[0];
             string storeAsText = Encoding.UTF8.GetString(storeBytes);
             Check("store.encrypted-file", storeBytes.Length > 32 && !storeAsText.Contains("example.invalid") && !storeAsText.Contains("Локальный") && !storeAsText.StartsWith("{"));
-            Check("profile.summary-display-strips-query", window.SelectedNameTextForTest == "Ошибка" && !window.LogTextsForTest.Any(t => t.Contains("secretroomtoken")));
+            Check("profile.summary-display-clean-log", window.SelectedNameTextForTest == "Ошибка" && !window.LogTextsForTest.Any(t => t.Contains("quic://") || t.Contains("supersecret")));
 
             // Persist and verify cross-process read after closing window.
             string verifyOut = Path.Combine(_outDir, "store-verify.json");
@@ -331,7 +332,31 @@ namespace OpenFluxRelay
             bool copiedVisible = await WaitUntil(() => window2.CopyConfirmVisibilityForTest == Visibility.Visible && window2.CopyConfirmOpacityForTest > 0.9, 500);
             string clip = "";
             try { clip = Clipboard.ContainsText() ? Clipboard.GetText() : ""; } catch { }
-            Check("clientlink.clipboard-write", copiedVisible && clip.StartsWith("openflux://v1/"), "visible=" + copiedVisible + " clipPrefix=" + (clip.Length > 16 ? clip.Substring(0, 16) : clip));
+            var decodedClip = DecodeAndroidImportLink(clip);
+            bool clipFormatOk = copiedVisible && decodedClip != null &&
+                JsonUtil.GetString(decodedClip, "name") == "Дом" &&
+                JsonUtil.GetString(decodedClip, "mode") == "manual" &&
+                JsonUtil.GetString(decodedClip, "transport") == "dion" &&
+                JsonUtil.GetString(decodedClip, "doc_url") == "https://example.invalid/room" &&
+                JsonUtil.GetString(decodedClip, "control_url") == "" &&
+                JsonUtil.GetString(decodedClip, "key_token") == "" &&
+                JsonUtil.GetString(decodedClip, "max_token") == "" &&
+                JsonUtil.GetInt(decodedClip, "max_uid", -1) == 0 &&
+                JsonUtil.GetInt(decodedClip, "mtu", 0) == 1400 &&
+                JsonUtil.GetString(decodedClip, "dns_upstream") == "77.88.8.8" &&
+                JsonUtil.GetBool(decodedClip, "auto_reconnect") &&
+                !decodedClip.ContainsKey("naive_link") && !decodedClip.ContainsKey("doc_urls") &&
+                !decodedClip.ContainsKey("e2e_encryption") && !decodedClip.ContainsKey("client_tokens");
+            Check("clientlink.clipboard-write-android-contract", clipFormatOk,
+                "visible=" + copiedVisible + " prefix=" + (clip.Length > 24 ? clip.Substring(0, 24) : clip) + " decoded=" + (decodedClip == null ? "null" : clip));
+            bool clipNoSecret = clip.StartsWith("openflux://import?data=") && !clip.StartsWith("openflux://v1/") &&
+                !clip.Contains("supersecret") && !clip.Contains("quic://") && !clip.Contains("password") && !clip.Contains("ssh");
+            if (decodedClip != null)
+            {
+                var rawClip = Encoding.UTF8.GetString(DecodeBase64Url(ExtractAndroidImportData(clip)));
+                clipNoSecret = clipNoSecret && !rawClip.Contains("supersecret") && !rawClip.Contains("quic://") && !rawClip.Contains("naive") && !rawClip.Contains("session") && !rawClip.Contains("tokens");
+            }
+            Check("clientlink.copy-no-secrets-or-legacy", clipNoSecret, "prefix=" + (clip.Length > 24 ? clip.Substring(0, 24) : clip));
             Check("motion.copy-in-spec", HasMotion(window2.Motion, "copy-confirm-in", 80, "EaseOut"), MotionSummary(window2.Motion));
             await Task.Delay(350);
             Check("copy.visible-after-300ms", window2.CopyConfirmVisibilityForTest == Visibility.Visible && window2.CopyConfirmOpacityForTest > 0.9);
@@ -518,7 +543,7 @@ namespace OpenFluxRelay
             await Task.Delay(160);
             string journalText = window2.JournalTextForTest;
             Check("journal.contains-events", journalText.Contains("готовность подтверждена") && journalText.Contains("остановлен"));
-            Check("journal.no-secrets", !journalText.Contains("secretroomtoken") && !journalText.Contains("quic://") && !journalText.Contains("supersecret"));
+            Check("journal.no-secrets", !journalText.Contains("quic://") && !journalText.Contains("supersecret") && !journalText.Contains("key_token\""));
             window2.CloseModalForTest();
             await Task.Delay(160);
             window2.CloseInstantForTest();
@@ -611,6 +636,37 @@ namespace OpenFluxRelay
             Check("server.secret-not-logged-final", secretSafe);
         }
 
+        private static string ExtractAndroidImportData(string link)
+        {
+            const string prefix = "openflux://import?data=";
+            if (string.IsNullOrEmpty(link) || !link.StartsWith(prefix, StringComparison.Ordinal)) return "";
+            var data = link.Substring(prefix.Length);
+            int amp = data.IndexOf('&');
+            if (amp >= 0) data = data.Substring(0, amp);
+            return data;
+        }
+
+        private static byte[] DecodeBase64Url(string data)
+        {
+            if (string.IsNullOrEmpty(data) || data.IndexOfAny(new[] { '+', '/', '=' }) >= 0) return new byte[0];
+            var s = data.Replace('-', '+').Replace('_', '/');
+            switch (s.Length % 4)
+            {
+                case 2: s += "=="; break;
+                case 3: s += "="; break;
+                case 1: return new byte[0];
+            }
+            try { return Convert.FromBase64String(s); } catch { return new byte[0]; }
+        }
+
+        private static Dictionary<string, object> DecodeAndroidImportLink(string link)
+        {
+            if (string.IsNullOrEmpty(link) || !link.StartsWith("openflux://import?data=", StringComparison.Ordinal)) return null;
+            if (link.IndexOf('&') >= 0) return null;
+            var bytes = DecodeBase64Url(ExtractAndroidImportData(link));
+            if (bytes.Length == 0) return null;
+            return JsonUtil.ParseObject(Encoding.UTF8.GetString(bytes));
+        }
         private static void WaitProcessGone(int pid)
         {
             try

@@ -148,7 +148,7 @@ func TestRedactControlText(t *testing.T) {
 
 func TestClientLinkCLI(t *testing.T) {
 	var out, errOut bytes.Buffer
-	code := run(context.Background(), []string{"client-link", "--profile", "-"}, strings.NewReader(`{"transport":"dion","url":"https://example.invalid/room"}`), &out, &errOut)
+	code := run(context.Background(), []string{"client-link", "--profile", "-"}, strings.NewReader(`{"name":"Дом","transport":"dion","url":"https://example.invalid/room"}`), &out, &errOut)
 	if code != 0 {
 		t.Fatalf("client-link failed: %d out=%q err=%q", code, out.String(), errOut.String())
 	}
@@ -156,15 +156,15 @@ func TestClientLinkCLI(t *testing.T) {
 		Available bool   `json:"available"`
 		Link      string `json:"link"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &res); err != nil || !res.Available || !strings.HasPrefix(res.Link, "openflux://v1/") {
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil || !res.Available || !strings.HasPrefix(res.Link, "openflux://import?data=") {
 		t.Fatalf("unexpected client-link result: %v %q", err, out.String())
 	}
 	out.Reset()
-	code = run(context.Background(), []string{"client-link", "--profile", "-"}, strings.NewReader(`{"transport":"bitrix","url":"https://example.invalid/board"}`), &out, &errOut)
+	code = run(context.Background(), []string{"client-link", "--profile", "-"}, strings.NewReader(`{"transport":"bitrix-call","url":"https://example.invalid/call"}`), &out, &errOut)
 	if code != 2 {
 		t.Fatalf("expected unavailable code 2, got %d out=%q", code, out.String())
 	}
 	if strings.Contains(out.String(), `"available":true`) {
-		t.Fatalf("bitrix must not produce client link: %q", out.String())
+		t.Fatalf("bitrix-call must not produce client link: %q", out.String())
 	}
 }

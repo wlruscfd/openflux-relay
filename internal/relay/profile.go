@@ -21,6 +21,7 @@ import (
 const maxProfileBytes = 256 << 10
 
 type Profile struct {
+	Name               string                 `json:"name,omitempty"`
 	Transport          string                 `json:"transport"`
 	URL                string                 `json:"url,omitempty"`
 	DocURL             string                 `json:"doc_url,omitempty"`

@@ -88,6 +88,7 @@ namespace OpenFluxRelay
             var dict = new Dictionary<string, object>();
             var t = p.Transport ?? "";
             var info = Find(t);
+            if (!string.IsNullOrWhiteSpace(p.Name)) dict["name"] = p.Name.Trim();
             dict["transport"] = t;
             if (info.IsList)
             {

@@ -147,10 +147,17 @@ powershell -ExecutionPolicy Bypass -File windows/build.ps1
   останавливается, а дочерние процессы удерживаются в Windows Job Object;
 - журнал редактирует секреты (`quic://`, `openflux://` и поля `token/password/secret`);
 - «Копировать для клиента» доступно только после проверки `openflux-relay client-link`:
-  подтверждённая ссылка `openflux://v1/...` строится пакетом `share` только для простого
-  классического профиля с транспортом/ссылкой без дополнительных параметров и секретов;
-  для остальных профилей кнопка недоступна с причиной. Панельные ключи Relay не выпускает;
-  серверный `naive_link` в клиентскую ссылку не входит;
+  подтверждённая ссылка формируется в реальном формате текущего Android-клиента
+  `openflux://import?data=<base64url-json>` (`ProfileDeepLink.parse`/intent
+  `openflux://import`) с `mode: "manual"`, `transport` и `doc_url`. Поддерживаются простые
+  профили без дополнительных параметров/секретов: DION, Контур.Толк, МТС Линк, Телемост,
+  Яндекс Документы (`yandex`), Яндекс Волга (`volga`), Доски, Mail.ru, Cups.online, Avito,
+  Bitrix24, Pruffme. Для `yandex` в payload передаётся пустой raw-transport, потому что
+  текущий `ProfileDeepLink.parse` сопоставляет `ManualTransport.YANDEX` именно пустому
+  значению (а строка `"yandex"` попадает в DYNAMIC). Для MAX/OK, `yandex_multistream`,
+  Direct, `script`/Bitrix24 Звонка и профилей с токенами, сессиями, e2e, кодеками или
+  параметрами кнопка недоступна с причиной. Панельные ключи Relay не выпускает; серверный
+  `naive_link`, SSH-поля и секреты установки в клиентскую ссылку не входят;
 - «Настроить сервер» вызывает существующий `openflux-relay provision` (`--plan`, затем
   только по явному нажатию «Установить» `--apply`) с авто-режимом Caddy (поддерживается
   существующий Caddy на общем 443 через managed import). Форма задаёт SSH-хост/порт/
@@ -175,8 +182,15 @@ powershell -ExecutionPolicy Bypass -File windows/build.ps1
 stdin:  {"command":"start","mode":"direct|naive","profile":{...}}
         {"command":"stop"}
 stdout: {"event":"ready|log|error|stopped",...} (NDJSON)
-client-link --profile - читает профиль из stdin и печатает {"available":bool,"link":"...","reason":"..."}
+client-link --profile - читает профиль из stdin и печатает {"available":bool,"link":"openflux://import?data=...","reason":"..."}
 ```
+
+Формат `openflux://import?data=<base64url-json>` проверяется в `internal/relay` отдельным
+воспроизводимым контрактным тестом: JSON содержит только безопасные поля `name`, `mode`
+(`manual`), `control_url`, `key_token`, `transport`, `doc_url`, `max_token`, `max_uid`,
+`mtu`, `dns_upstream`, `force_bootstrap_dns`, `auto_reconnect`; base64url без паддинга;
+синтетический DION разбирается контрактным парсером, повторяющим `ProfileDeepLink.kt`, а
+также проверяется в Win GUI после реальной записи в буфер обмена.
 
 Проверки GUI: `OpenFluxRelay.exe --ui-test <каталог>` прогоняет локальные UI-сценарии
 (создание/сохранение/чтение профилей, запуск/остановка/ошибка/смена профиля через реальный
