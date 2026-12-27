@@ -57,6 +57,10 @@ func run(parent context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return runSingbox(ctx, args[1:], stdout, stderr)
 	case "provision":
 		return provision.RunCLI(ctx, args[1:], stdin, stdout, stderr)
+	case "client-link":
+		return runClientLink(args[1:], stdin, stdout, stderr)
+	case "control":
+		return runControl(ctx, args[1:], stdin, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "openflux-relay: unknown command %q\n", args[0])
 		usage(stderr)
@@ -72,6 +76,8 @@ Usage:
   openflux-relay naive --profile FILE|- --naive-profile FILE|- [--allow-direct-fallback] [options]
   openflux-relay singbox install|status|path [--platform auto] [--cache-dir DIR] [--json]
   openflux-relay provision [options]
+  openflux-relay client-link --profile FILE|-
+  openflux-relay control
   openflux-relay selftest
   openflux-relay version
 
@@ -204,23 +210,28 @@ func runNaive(ctx context.Context, f exitFlags, profile relay.Profile, trans tra
 	if err != nil {
 		return err
 	}
-	egress, err := relay.StartNaiveEgress(ctx, link, relay.NaiveOptions{
+	return runNaiveCore(ctx, profile, trans, transportType, mtu, f.localIP, link, relay.NaiveOptions{
 		Platform:      f.platform,
 		CacheDir:      f.cacheDir,
 		CheckURL:      f.checkURL,
 		CheckTimeout:  f.checkTimeout,
 		Progress:      stderr,
 		ForceDownload: f.forceDownload,
-	})
+	}, f.allowFallback, stdout, stderr, nil)
+}
+
+func runNaiveCore(ctx context.Context, profile relay.Profile, trans transport.Transport, transportType string, mtu int, localIP string, link relay.NaiveLink, naiveOpts relay.NaiveOptions, allowFallback bool, stdout, stderr io.Writer, onReady func()) error {
+	egress, err := relay.StartNaiveEgress(ctx, link, naiveOpts)
 	if err != nil {
-		if f.allowFallback {
+		if allowFallback {
 			fmt.Fprintf(stderr, "openflux-relay: WARNING: Naive egress failed (%v); explicit --allow-direct-fallback is set, using direct PC egress\n", redactError(err))
 			return relay.RunExit(ctx, trans, transportType, relay.ExitOptions{
 				Mode:       "proxy",
 				MTU:        mtu,
-				LocalIP:    f.localIP,
+				LocalIP:    localIP,
 				EgressDesc: "direct-fallback(explicit)",
 				Out:        stdout,
+				OnReady:    onReady,
 			})
 		}
 		return fmt.Errorf("naive egress failed; direct fallback disabled: %w", err)
@@ -235,7 +246,7 @@ func runNaive(ctx context.Context, f exitFlags, profile relay.Profile, trans tra
 			if ctx.Err() != nil {
 				return
 			}
-			if f.allowFallback {
+			if allowFallback {
 				fmt.Fprintln(stderr, "openflux-relay: WARNING: sing-box egress exited unexpectedly; explicit --allow-direct-fallback keeps direct PC egress active")
 				return
 			}
@@ -252,10 +263,10 @@ func runNaive(ctx context.Context, f exitFlags, profile relay.Profile, trans tra
 			if err == nil {
 				return conn, nil
 			}
-			if !f.allowFallback {
+			if !allowFallback {
 				return nil, err
 			}
-		} else if !f.allowFallback {
+		} else if !allowFallback {
 			return nil, errors.New("sing-box egress stopped; direct fallback disabled")
 		}
 		d := net.Dialer{Timeout: 10 * time.Second}
@@ -265,10 +276,11 @@ func runNaive(ctx context.Context, f exitFlags, profile relay.Profile, trans tra
 	runErr := relay.RunExit(exitCtx, trans, transportType, relay.ExitOptions{
 		Mode:         "proxy",
 		MTU:          mtu,
-		LocalIP:      f.localIP,
+		LocalIP:      localIP,
 		EgressDesc:   desc,
 		EgressDialer: dialer,
 		Out:          stdout,
+		OnReady:      onReady,
 	})
 	stopErr := egress.Stop()
 	abortMu.Lock()
@@ -380,19 +392,28 @@ func redactError(err error) string {
 		return ""
 	}
 	msg := err.Error()
-	for _, marker := range []string{"password=", "token=", "secret="} {
+	markers := []string{"password=", "token=", "secret="}
+	for _, marker := range markers {
+		lower := strings.ToLower(msg)
+		pos := 0
+		var out strings.Builder
 		for {
-			i := strings.Index(strings.ToLower(msg), marker)
-			if i < 0 {
+			idx := strings.Index(lower[pos:], marker)
+			if idx < 0 {
+				out.WriteString(msg[pos:])
 				break
 			}
-			start := i + len(marker)
+			abs := pos + idx
+			start := abs + len(marker)
 			end := start
 			for end < len(msg) && msg[end] != ' ' && msg[end] != '&' && msg[end] != '\n' && msg[end] != '\r' {
 				end++
 			}
-			msg = msg[:start] + "[redacted]" + msg[end:]
+			out.WriteString(msg[pos:start])
+			out.WriteString("[redacted]")
+			pos = end
 		}
+		msg = out.String()
 	}
 	return msg
 }
