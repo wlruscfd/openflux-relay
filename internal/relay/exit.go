@@ -92,7 +92,7 @@ func RunExit(ctx context.Context, trans transport.Transport, transportType strin
 		opts.OnReady()
 	}
 	<-ctx.Done()
-	tun.Close()
 	_ = trans.Stop()
+	tun.Close()
 	return nil
 }

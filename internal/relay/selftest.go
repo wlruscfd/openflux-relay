@@ -17,14 +17,15 @@ import (
 type loopLink struct {
 	peer     *loopLink
 	out      chan []byte
+	stop     chan struct{}
 	mu       sync.Mutex
 	cb       func([]byte)
 	stopOnce sync.Once
 }
 
 func newLoopLinkPair() (*loopLink, *loopLink) {
-	a := &loopLink{out: make(chan []byte, 256)}
-	b := &loopLink{out: make(chan []byte, 256)}
+	a := &loopLink{out: make(chan []byte, 256), stop: make(chan struct{})}
+	b := &loopLink{out: make(chan []byte, 256), stop: make(chan struct{})}
 	a.peer = b
 	b.peer = a
 	go a.pump()
@@ -33,19 +34,24 @@ func newLoopLinkPair() (*loopLink, *loopLink) {
 }
 
 func (l *loopLink) pump() {
-	for data := range l.out {
-		l.peer.mu.Lock()
-		cb := l.peer.cb
-		l.peer.mu.Unlock()
-		if cb != nil {
-			cb(data)
+	for {
+		select {
+		case data := <-l.out:
+			l.peer.mu.Lock()
+			cb := l.peer.cb
+			l.peer.mu.Unlock()
+			if cb != nil {
+				cb(data)
+			}
+		case <-l.stop:
+			return
 		}
 	}
 }
 
 func (l *loopLink) Start() error { return nil }
 func (l *loopLink) Stop() error {
-	l.stopOnce.Do(func() { close(l.out) })
+	l.stopOnce.Do(func() { close(l.stop) })
 	return nil
 }
 func (l *loopLink) IsConnected() bool               { return true }
@@ -54,8 +60,13 @@ func (l *loopLink) Send(data []byte) error {
 	if data == nil {
 		return errors.New("nil packet")
 	}
-	l.out <- append([]byte(nil), data...)
-	return nil
+	cp := append([]byte(nil), data...)
+	select {
+	case <-l.stop:
+		return errors.New("link stopped")
+	case l.out <- cp:
+		return nil
+	}
 }
 func (l *loopLink) Receive(cb func([]byte)) {
 	l.mu.Lock()
