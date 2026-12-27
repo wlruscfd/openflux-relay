@@ -615,6 +615,28 @@ func TestApplyWithCustomTLSAndACMEConfig(t *testing.T) {
 	}
 }
 
+func TestCleanModeCaddyUnitUsesNativeJsonConfig(t *testing.T) {
+	fake, cfg, cleanup := setupFakeApplyEnv(t)
+	defer cleanup()
+	plan, err := Plan(context.Background(), cfg)
+	if err != nil || !plan.Ready {
+		t.Fatalf("plan not ready: %v %+v", err, plan)
+	}
+	if _, err := Apply(context.Background(), cfg, plan); err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+	unit := string(fake.files["/etc/systemd/system/"+caddyUnit+".service"])
+	if strings.Contains(unit, "--adapter json") {
+		t.Fatalf("pinned Caddy 2.11.9 does not support --adapter json: %s", unit)
+	}
+	if !strings.Contains(unit, "/bin/caddy run --config /etc/openflux-relay/caddy.json") {
+		t.Fatalf("unexpected caddy unit exec line: %s", unit)
+	}
+	if !strings.Contains(unit, "WorkingDirectory=/opt/openflux-relay") {
+		t.Fatalf("unexpected caddy unit workdir: %s", unit)
+	}
+}
+
 func TestDryRunDoesNotChangeRemote(t *testing.T) {
 	fake, cfg, cleanup := setupFakeApplyEnv(t)
 	defer cleanup()

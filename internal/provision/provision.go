@@ -603,7 +603,7 @@ func Apply(ctx context.Context, cfg *Config, plan *PlanResult) (*Result, error) 
 	if err := r.WriteFile(ctx, remoteEtc+"/caddy.json", caddyCfg, 0o600); err != nil {
 		return fail(err)
 	}
-	if err := r.WriteFile(ctx, "/etc/systemd/system/"+caddyUnit+".service", renderSystemdUnit("Caddy HTTPS frontend", remoteRoot+"/bin/caddy run --config "+remoteEtc+"/caddy.json --adapter json", remoteRoot), 0o644); err != nil {
+	if err := r.WriteFile(ctx, "/etc/systemd/system/"+caddyUnit+".service", renderSystemdUnit("Caddy HTTPS frontend", remoteRoot+"/bin/caddy run --config "+remoteEtc+"/caddy.json", remoteRoot), 0o644); err != nil {
 		return fail(err)
 	}
 	if _, errOut, err := r.Run(ctx, "systemctl daemon-reload && systemctl enable "+shellQuote(caddyUnit+".service")+" >/dev/null && systemctl restart "+shellQuote(caddyUnit+".service")); err != nil {
