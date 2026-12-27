@@ -808,7 +808,7 @@ namespace OpenFluxRelay
             if (naive)
             {
                 _egressLabel.Text = "Интернет через свой сервер";
-                _egressDetail.Text = (server != null ? server.Domain : "сервер не настроен") + " · UDP 443";
+                _egressDetail.Text = TransportCatalog.NaiveEndpointSummary(server);
                 _routeEgressValue.Text = "Свой сервер · Naive+QUIC";
             }
             else
@@ -1300,6 +1300,7 @@ namespace OpenFluxRelay
         internal string SelectedNameTextForTest { get { return _selectedName != null ? _selectedName.Text : ""; } }
         internal string RouteRoomValueForTest { get { return _routeRoomValue != null ? _routeRoomValue.Text : ""; } }
         internal string RouteEgressValueForTest { get { return _routeEgressValue != null ? _routeEgressValue.Text : ""; } }
+        internal string EgressDetailTextForTest { get { return _egressDetail != null ? _egressDetail.Text : ""; } }
         internal double RouteProgressForTest { get { return _routeLine != null && _routeLine.ActualWidth > 0 ? _routeClip.Rect.Width / _routeLine.ActualWidth : _routeProgress; } }
         internal double ExitMarkerOpacityForTest { get { return _exitMarker != null ? _exitMarker.Opacity : 0; } }
         internal double SelectionMarkerYForTest { get { return _selectionTransform != null ? _selectionTransform.Y : 0; } }

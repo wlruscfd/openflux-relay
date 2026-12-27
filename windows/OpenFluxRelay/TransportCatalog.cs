@@ -145,6 +145,21 @@ namespace OpenFluxRelay
             return JsonUtil.Serialize(dict);
         }
 
+        public static string NaiveEndpointSummary(ServerRecord server)
+        {
+            if (server == null) return "сервер не настроен";
+            var host = (server.Domain ?? "").Trim();
+            int port = 443;
+            Uri uri;
+            if (!string.IsNullOrWhiteSpace(server.NaiveUri) && Uri.TryCreate(server.NaiveUri.Trim(), UriKind.Absolute, out uri))
+            {
+                if (uri.Port > 0) port = uri.Port;
+                if (host.Length == 0 && !string.IsNullOrWhiteSpace(uri.Host)) host = uri.Host;
+            }
+            if (host.Length == 0) host = "сервер";
+            return host + " · UDP " + port.ToString(CultureInfo.InvariantCulture);
+        }
+
         public static string DisplayUrl(string url)
         {
             url = (url ?? "").Trim();

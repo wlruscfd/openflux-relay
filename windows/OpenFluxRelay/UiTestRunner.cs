@@ -618,6 +618,36 @@ namespace OpenFluxRelay
                 "saved=" + naiveSaved + " selected=" + window3.SelectedNameTextForTest + " egress=" + window3.RouteEgressValueForTest);
             await Task.Delay(120);
             Check("profile.naive-secret-not-logged", !window3.LogTextsForTest.Any(t => t.Contains("supersecret") || t.Contains("quic://")));
+            Check("naive-port.explicit-443", window3.EgressDetailTextForTest == "relay.test · UDP 443" &&
+                !window3.EgressDetailTextForTest.Contains("supersecret") && !window3.EgressDetailTextForTest.Contains("quic://"),
+                "detail=" + window3.EgressDetailTextForTest);
+
+            // Non-standard port 9443 is read from the saved server URI, never exposing URI/password.
+            var server9443 = window3.StoreForTest.AddOrUpdateServer("relay-alt.test", "203.0.113.10",
+                "quic://ofx:supersecret9443@relay-alt.test:9443#openflux-relay", "https://relay-alt.test", "clean");
+            window3.OpenProfileEditorForTest();
+            await Task.Delay(160);
+            window3.FillProfileForTest("Через сервер 9443", "dion", "https://example.invalid/room3", true, server9443.Id);
+            window3.SaveProfileForTest();
+            bool saved9443 = await WaitUntil(() => window3.StoreForTest.Data.Profiles.Any(p => p.Name == "Через сервер 9443" && p.ServerId == server9443.Id), 1200);
+            Check("naive-port.9443", saved9443 && window3.SelectedNameTextForTest == "Через сервер 9443" &&
+                window3.EgressDetailTextForTest == "relay-alt.test · UDP 9443" &&
+                !window3.EgressDetailTextForTest.Contains("supersecret9443") && !window3.EgressDetailTextForTest.Contains("quic://"),
+                "saved=" + saved9443 + " detail=" + window3.EgressDetailTextForTest);
+
+            // URI without an explicit port falls back to 443.
+            var serverDefault = window3.StoreForTest.AddOrUpdateServer("relay-default.test", "203.0.113.10",
+                "quic://ofx:supersecretdefault@relay-default.test#openflux-relay", "https://relay-default.test", "clean");
+            window3.OpenProfileEditorForTest();
+            await Task.Delay(160);
+            window3.FillProfileForTest("Через сервер 443", "dion", "https://example.invalid/room4", true, serverDefault.Id);
+            window3.SaveProfileForTest();
+            bool savedDefault = await WaitUntil(() => window3.StoreForTest.Data.Profiles.Any(p => p.Name == "Через сервер 443" && p.ServerId == serverDefault.Id), 1200);
+            Check("naive-port.default-443", savedDefault && window3.SelectedNameTextForTest == "Через сервер 443" &&
+                window3.EgressDetailTextForTest == "relay-default.test · UDP 443" &&
+                !window3.EgressDetailTextForTest.Contains("supersecretdefault") && !window3.EgressDetailTextForTest.Contains("quic://"),
+                "saved=" + savedDefault + " detail=" + window3.EgressDetailTextForTest);
+            Check("naive-port.no-uri-or-secret-in-logs", !window3.LogTextsForTest.Any(t => t.Contains("supersecret9443") || t.Contains("supersecretdefault") || t.Contains("quic://")));
 
             window3.OpenServerSetupForTest();
             await Task.Delay(160);
