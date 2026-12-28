@@ -25,7 +25,7 @@ func TestEmbeddedCatalogScriptPackages(t *testing.T) {
 	}{
 		{"bitrix", "1.1.3", "13276305642860b9444bd8982c19cdf202d18a2aa05df7ef082a96e8466fb5fb", 1, 1},
 		{"pruffme", "1.3.1", "b6311141bf93c24bdecd4b41daed92f6fcce28f9b15dc670d5a6ea1076f151ef", 2, 1},
-		{"bitrix-call", "1.5.3", "b358eed2806cd3f88d665fab9672a25baae0f745e5103dc229d0ff4be357f523", 1, 1},
+		{"bitrix-call", "1.5.4", "e55b2ade654e2e10ddf71a9eac44f2b75c949bbe94ba9d8ff9942faddefab17e", 1, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.id, func(t *testing.T) {
