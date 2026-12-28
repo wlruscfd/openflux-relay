@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/wlruscfd/openflux-server",
-  "commit": "5f59937e95c5e8796c678b3244bec48e5db063ba",
+  "commit": "7927aee08da6a981b03f41d6bee8aa4b1f7467d2",
   "module": "github.com/p1neappleXpress/OpenFlux",
   "target": "internal/openflux",
   "targetModule": "github.com/wlruscfd/openflux-relay/internal/openflux",
@@ -11,6 +11,9 @@
     "share",
     "transport",
     "utils"
+  ],
+  "include": [
+    "nodetunnel/close_race_test.go"
   ],
   "exclude": [
     "*_test.go",

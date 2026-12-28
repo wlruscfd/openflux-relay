@@ -26,6 +26,7 @@ function Resolve-Commit([string]$Reference) {
 }
 
 function Test-Excluded([string]$Path) {
+    if ($config.include -and ($config.include -contains $Path)) { return $false }
     foreach ($pattern in $config.exclude) { if ($Path -like $pattern) { return $true } }
     return $false
 }

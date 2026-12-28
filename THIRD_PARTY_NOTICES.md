@@ -1,7 +1,8 @@
 # Third-party notices
 
 `internal/openflux/` is a source copy of selected public packages from OpenFlux public
-release commit `5f59937e95c5e8796c678b3244bec48e5db063ba` (2026-12-25):
+release commit `5f59937e95c5e8796c678b3244bec48e5db063ba` (2026-12-25), pinned to local
+upstream candidate `7927aee08da6a981b03f41d6bee8aa4b1f7467d2` (2026-12-28, nodetunnel close race fix):
 
 - `transport/` and its public transport packages (`registry`, `dion`, `ktalk`, `ktalktls`,
   `yandex`, `mts`, `mailru`, `cupsonline`, `avito`, `oneme`, `okrelay`, `okturn`, `script`,
