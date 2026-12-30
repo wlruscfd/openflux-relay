@@ -100,20 +100,16 @@ namespace OpenFluxRelay
         public string Name { get; set; }
         public string Transport { get; set; }
         public string Url { get; set; }
-        public string Token { get; set; }
-        public string Uid { get; set; }
         public string Session { get; set; }
         public string Tokens { get; set; }
         public string Listen { get; set; }
         public string KeyToken { get; set; }
-        public List<string> DocUrls { get; set; }
         public string Egress { get; set; }
         public string ServerId { get; set; }
         public string CreatedAt { get; set; }
 
         public ProfileRecord()
         {
-            DocUrls = new List<string>();
             Egress = "pc";
         }
 

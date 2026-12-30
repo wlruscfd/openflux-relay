@@ -39,10 +39,6 @@ namespace OpenFluxRelay
         private StackPanel _transportFieldsPanel;
         private TextBlock _urlLabel;
         private TextBox _urlBox;
-        private StackPanel _tokenPanel;
-        private TextBox _tokenBox;
-        private StackPanel _uidPanel;
-        private TextBox _uidBox;
         private StackPanel _listenPanel;
         private TextBlock _listenLabel;
         private TextBox _listenBox;
@@ -197,22 +193,8 @@ namespace OpenFluxRelay
             _urlBox.TextChanged += (s, e) => UpdateProfileValidation();
             _transportFieldsPanel.Children.Add(_urlBox);
 
-            _tokenPanel = new StackPanel();
-            _tokenPanel.Children.Add(FormLabel("Токен MAX"));
-            _tokenBox = FormField("Токен MAX", "");
-            _tokenBox.TextChanged += (s, e) => UpdateProfileValidation();
-            _tokenPanel.Children.Add(_tokenBox);
-            _transportFieldsPanel.Children.Add(_tokenPanel);
-
-            _uidPanel = new StackPanel();
-            _uidPanel.Children.Add(FormLabel("UID"));
-            _uidBox = FormField("UID", "");
-            _uidBox.TextChanged += (s, e) => UpdateProfileValidation();
-            _uidPanel.Children.Add(_uidBox);
-            _transportFieldsPanel.Children.Add(_uidPanel);
-
             _listenPanel = new StackPanel();
-            _listenLabel = FormLabel("Адрес прослушивания (host:port)");
+            _listenLabel = FormLabel("Адрес прослушивания (listen)");
             _listenPanel.Children.Add(_listenLabel);
             _listenBox = FormField("Адрес прослушивания", "");
             _listenBox.TextChanged += (s, e) => UpdateProfileValidation();
@@ -317,18 +299,11 @@ namespace OpenFluxRelay
             var info = TransportCatalog.Find(key);
             _urlLabel.Text = info.UrlLabel;
             AutomationProperties.SetName(_urlBox, info.UrlLabel);
-            _urlBox.AcceptsReturn = info.IsList;
-            _urlBox.TextWrapping = info.IsList ? TextWrapping.Wrap : TextWrapping.NoWrap;
-            _urlBox.Height = info.IsList ? 74 : double.NaN;
             _urlBox.MinHeight = 35;
-            _urlBox.VerticalContentAlignment = info.IsList ? VerticalAlignment.Top : VerticalAlignment.Center;
             _urlBox.ToolTip = info.UrlPlaceholder;
             _urlLabel.Visibility = Visibility.Visible;
             _urlBox.Visibility = Visibility.Visible;
-            _tokenPanel.Visibility = info.NeedsToken ? Visibility.Visible : Visibility.Collapsed;
-            _uidPanel.Visibility = info.NeedsUid ? Visibility.Visible : Visibility.Collapsed;
             _listenPanel.Visibility = info.NeedsListen ? Visibility.Visible : Visibility.Collapsed;
-            _listenLabel.Text = info.Key == "direct" ? "Адрес прослушивания (host:port)" : "Адрес прослушивания (listen)";
             _keyPanel.Visibility = info.NeedsKey ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -385,18 +360,11 @@ namespace OpenFluxRelay
                 Name = (_profileNameBox.Text ?? "").Trim(),
                 Transport = SelectedTransportKey(),
                 Url = (_urlBox.Text ?? "").Trim(),
-                Token = (_tokenBox.Text ?? "").Trim(),
-                Uid = (_uidBox.Text ?? "").Trim(),
                 Listen = (_listenBox.Text ?? "").Trim(),
                 KeyToken = (_keyBox.Text ?? "").Trim(),
                 Egress = _egressNaiveRadio.IsChecked == true ? "naive" : "pc",
                 ServerId = _egressNaiveRadio.IsChecked == true ? SelectedNaiveServerId() : null
             };
-            var info = TransportCatalog.Find(p.Transport);
-            if (info.IsList)
-            {
-                p.DocUrls = (p.Url ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
-            }
             return p;
         }
 
@@ -425,8 +393,6 @@ namespace OpenFluxRelay
             _profileNameBox.Text = "Рабочий";
             _profileTransportCombo.SelectedIndex = 0;
             _urlBox.Text = "";
-            _tokenBox.Text = "";
-            _uidBox.Text = "";
             _listenBox.Text = "";
             _keyBox.Text = "";
             _egressPcRadio.IsChecked = true;
@@ -1333,18 +1299,17 @@ namespace OpenFluxRelay
             UpdateEgressFields();
             UpdateProfileValidation();
         }
-        internal void FillOnemeForTest(string name, string token, string uid, string url = "")
+        internal void FillOkForTest(string name, string listen, string key)
         {
             _profileNameBox.Text = name;
             for (int i = 0; i < _profileTransportCombo.Items.Count; i++)
             {
                 var ci = _profileTransportCombo.Items[i] as ComboBoxItem;
-                if (ci != null && (string)ci.Tag == "oneme") { _profileTransportCombo.SelectedIndex = i; break; }
+                if (ci != null && (string)ci.Tag == "ok") { _profileTransportCombo.SelectedIndex = i; break; }
             }
             UpdateTransportFields();
-            _urlBox.Text = url;
-            _tokenBox.Text = token;
-            _uidBox.Text = uid;
+            _listenBox.Text = listen;
+            _keyBox.Text = key;
             _egressPcRadio.IsChecked = true;
             UpdateEgressFields();
             UpdateProfileValidation();

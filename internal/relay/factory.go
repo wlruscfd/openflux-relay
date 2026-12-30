@@ -20,10 +20,9 @@ func BuildExitTransport(p Profile) (transport.Transport, string, error) {
 	t := p.Transport
 	cfg := transport.DefaultConfig()
 	opts := registry.Options{
-		Base:              cfg,
-		IsExit:            true,
-		YandexCookiesFile: p.YandexCookiesFile,
-		AvitoCookies:      p.AvitoCookies,
+		Base:         cfg,
+		IsExit:       true,
+		AvitoCookies: p.AvitoCookies,
 	}
 	params := cloneParams(p.Params)
 	if t == "script" {
@@ -40,69 +39,8 @@ func BuildExitTransport(p Profile) (transport.Transport, string, error) {
 			}
 		}
 	}
-	if t == "oneme" {
-		if _, ok := params["exit"]; !ok {
-			params["exit"] = true
-		}
-	}
-	if t == "direct" {
-		if _, ok := params["is_exit"]; !ok {
-			params["is_exit"] = true
-		}
-		if p.URL == "" {
-			p.URL = "http://#"
-		}
-	}
 	urlValue := strings.TrimSpace(p.URL)
 	switch t {
-	case "yandex":
-		if urlValue == "" {
-			return nil, "", errors.New("yandex: url/doc_url is required")
-		}
-		inner, err := registry.New("yandex", urlValue, params, opts)
-		if err != nil {
-			return nil, "", err
-		}
-		yd, ok := inner.(*yandex.YandexDocsTransport)
-		if !ok {
-			return nil, "", errors.New("yandex: unexpected transport type")
-		}
-		yd.SetCaptchaSolveMode(yandex.CaptchaSolveModeOff)
-		if p.E2EEncryption && p.KeyToken != "" {
-			yd.EnableEncryptedSelfCompression(p.KeyToken, true)
-		} else {
-			yd.EnableSelfCompression()
-		}
-		return yd, "yandex", nil
-
-	case "yandex_multistream":
-		if len(p.DocURLs) < 2 {
-			return nil, "", errors.New("yandex_multistream requires at least 2 doc_urls")
-		}
-		streams := make([]transport.Transport, len(p.DocURLs))
-		for i, u := range p.DocURLs {
-			u = strings.TrimSpace(u)
-			if u == "" {
-				return nil, "", errors.New("yandex_multistream has an empty doc_url")
-			}
-			inner, err := registry.New("yandex", u, params, opts)
-			if err != nil {
-				return nil, "", err
-			}
-			yd, ok := inner.(*yandex.YandexDocsTransport)
-			if !ok {
-				return nil, "", errors.New("yandex_multistream: unexpected transport type")
-			}
-			yd.SetCaptchaSolveMode(yandex.CaptchaSolveModeOff)
-			if p.E2EEncryption && p.KeyToken != "" {
-				yd.EnableEncryptedSelfCompressionForStream(p.KeyToken, true, i)
-			} else {
-				yd.EnableSelfCompression()
-			}
-			streams[i] = yd
-		}
-		return transport.NewMultiStreamTransport(streams), "yandex_multistream", nil
-
 	case "dion", "ktalk":
 		if p.E2EEncryption {
 			return nil, "", fmt.Errorf("%s does not support e2e_encryption", t)
@@ -110,7 +48,7 @@ func BuildExitTransport(p Profile) (transport.Transport, string, error) {
 		if urlValue == "" {
 			return nil, "", fmt.Errorf("%s: url/doc_url is required", t)
 		}
-		inner, err := registry.NewBatchedConference(t, urlValue, opts)
+		inner, err := registry.NewBatchedConferenceWithParams(t, urlValue, params, opts)
 		if err != nil {
 			return nil, "", err
 		}
@@ -135,19 +73,6 @@ func BuildExitTransport(p Profile) (transport.Transport, string, error) {
 		}
 		return wrapGenericTransport(inner, p), "mts", nil
 
-	case "boards":
-		if urlValue == "" {
-			return nil, "", errors.New("boards: url/doc_url is required")
-		}
-		inner, err := registry.New("boards", urlValue, params, opts)
-		if err != nil {
-			return nil, "", err
-		}
-		if p.E2EEncryption && p.KeyToken != "" {
-			inner = transport.NewTokenEncryptedTransport(inner, p.KeyToken, true)
-		}
-		return yandex.NewBoardsBatched(inner), "boards", nil
-
 	case "cupsonline":
 		if urlValue == "" {
 			return nil, "", errors.New("cupsonline: url/doc_url is required")
@@ -164,17 +89,9 @@ func BuildExitTransport(p Profile) (transport.Transport, string, error) {
 		}
 		return transport.NewBatchedTransport(inner), t, nil
 
-	case "vyandex", "mailru", "oneme":
-		if urlValue == "" && t != "oneme" {
+	case "mailru":
+		if urlValue == "" {
 			return nil, "", fmt.Errorf("%s: url/doc_url is required", t)
-		}
-		if t == "oneme" {
-			if tok, _ := params["token"].(string); strings.TrimSpace(tok) == "" {
-				return nil, "", errors.New("oneme/max: token is required")
-			}
-			if _, ok := params["uid"]; !ok {
-				return nil, "", errors.New("oneme/max: uid is required")
-			}
 		}
 		inner, err := registry.New(t, urlValue, params, opts)
 		if err != nil {
@@ -185,7 +102,7 @@ func BuildExitTransport(p Profile) (transport.Transport, string, error) {
 		}
 		return wrapGenericTransport(inner, p), t, nil
 
-	case "avito", "ok", "direct":
+	case "avito", "ok":
 		if p.E2EEncryption {
 			return nil, "", fmt.Errorf("%s does not support e2e_encryption", t)
 		}

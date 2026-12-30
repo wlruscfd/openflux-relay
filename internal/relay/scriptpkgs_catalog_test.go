@@ -23,8 +23,8 @@ func TestEmbeddedCatalogScriptPackages(t *testing.T) {
 		id, version, sha string
 		wire, api        int
 	}{
-		{"bitrix", "1.1.3", "13276305642860b9444bd8982c19cdf202d18a2aa05df7ef082a96e8466fb5fb", 1, 1},
-		{"pruffme", "1.3.1", "b6311141bf93c24bdecd4b41daed92f6fcce28f9b15dc670d5a6ea1076f151ef", 2, 1},
+		{"bitrix", "1.1.4", "5193f6da98d6ca2ca979a08c213a78958c249b92d1add9d8fe1ced491823bc58", 1, 1},
+		{"pruffme", "1.3.2", "35a45420e6065d61344f881c7f1c8aa466fb9c55b66a288d236314b76664e3f1", 2, 1},
 		{"bitrix-call", "1.5.4", "e55b2ade654e2e10ddf71a9eac44f2b75c949bbe94ba9d8ff9942faddefab17e", 1, 1},
 	}
 	for _, tc := range cases {

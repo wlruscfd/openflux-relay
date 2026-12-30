@@ -47,8 +47,8 @@ func TestBuildClientLinkSyntheticDionAndroidContract(t *testing.T) {
 	}
 	wantKeys := map[string]bool{
 		"name": true, "mode": true, "control_url": true, "key_token": true,
-		"transport": true, "doc_url": true, "max_token": true, "max_uid": true,
-		"mtu": true, "dns_upstream": true, "force_bootstrap_dns": true, "auto_reconnect": true,
+		"transport": true, "doc_url": true, "mtu": true, "dns_upstream": true,
+		"force_bootstrap_dns": true, "auto_reconnect": true,
 	}
 	if len(fields) != len(wantKeys) {
 		t.Fatalf("unexpected payload keys: %v", fields)
@@ -58,15 +58,15 @@ func TestBuildClientLinkSyntheticDionAndroidContract(t *testing.T) {
 			t.Fatalf("missing safe payload field %q in %s", k, raw)
 		}
 	}
-	for _, forbidden := range []string{"naive_link", "naive_profile", "ssh", "key_token_secret", "session", "tokens", "client_tokens", "e2e_encryption", "dion_mode", "dion_guests", "dion_turn_source", "doc_urls"} {
+	for _, forbidden := range []string{"naive_link", "naive_profile", "ssh", "key_token_secret", "session", "tokens", "client_tokens", "e2e_encryption", "dion_mode", "dion_guests", "dion_turn_source", "doc_urls", "max_token", "max_uid"} {
 		if _, ok := fields[forbidden]; ok {
 			t.Fatalf("unexpected field %q in client payload: %s", forbidden, raw)
 		}
 	}
 	if fields["name"] != "Дом" || fields["mode"] != "manual" || fields["transport"] != "dion" ||
 		fields["doc_url"] != p.URL || fields["control_url"] != "" || fields["key_token"] != "" ||
-		fields["max_token"] != "" || fields["max_uid"].(float64) != 0 || fields["mtu"].(float64) != 1400 ||
-		fields["dns_upstream"] != "77.88.8.8" || fields["force_bootstrap_dns"] != "" || fields["auto_reconnect"] != true {
+		fields["mtu"].(float64) != 1400 || fields["dns_upstream"] != "77.88.8.8" ||
+		fields["force_bootstrap_dns"] != "" || fields["auto_reconnect"] != true {
 		t.Fatalf("unexpected payload values: %s", raw)
 	}
 	parsed, ok := androidProfileDeepLinkParse(res.Link)
@@ -74,10 +74,9 @@ func TestBuildClientLinkSyntheticDionAndroidContract(t *testing.T) {
 		t.Fatalf("Android ProfileDeepLink contract parser rejected link: %s", res.Link)
 	}
 	if parsed.Name != "Дом" || parsed.Mode != "manual" || parsed.Transport != "dion" ||
-		parsed.DocURL != p.URL || parsed.DocURLs != nil || parsed.KeyToken != "" ||
-		parsed.ControlURL != "" || parsed.MaxToken != "" || parsed.MaxUID != 0 ||
-		parsed.DionMode != "guest" || parsed.DionGuests != 1 || parsed.MTU != 1400 ||
-		parsed.DNSUpstream != "77.88.8.8" || parsed.AutoReconnect != true || parsed.E2EEncryption {
+		parsed.DocURL != p.URL || parsed.KeyToken != "" || parsed.ControlURL != "" ||
+		parsed.DionGuests != 1 || parsed.MTU != 1400 || parsed.DNSUpstream != "77.88.8.8" ||
+		parsed.AutoReconnect != true || parsed.E2EEncryption {
 		t.Fatalf("unexpected Android parsed profile: %+v", parsed)
 	}
 }
@@ -85,8 +84,8 @@ func TestBuildClientLinkSyntheticDionAndroidContract(t *testing.T) {
 func TestBuildClientLinkSupportedSimpleTransports(t *testing.T) {
 	cases := map[string]string{
 		"dion": "dion", "ktalk": "ktalk", "mts": "mts", "telemost": "telemost",
-		"yandex": "yandex", "vyandex": "volga", "boards": "boards", "mailru": "mailru",
-		"cupsonline": "cupsonline", "avito": "avito", "bitrix": "bitrix", "pruffme": "pruffme",
+		"mailru": "mailru", "cupsonline": "cupsonline", "avito": "avito",
+		"bitrix": "bitrix", "pruffme": "pruffme",
 	}
 	for transport, androidName := range cases {
 		p := Profile{Name: "Тест " + transport, Transport: transport, URL: "https://example.invalid/resource?id=1"}
@@ -101,16 +100,7 @@ func TestBuildClientLinkSupportedSimpleTransports(t *testing.T) {
 		if parsed.Transport != androidName || parsed.Mode != "manual" || parsed.DocURL != p.URL || parsed.Name != p.Name {
 			t.Fatalf("%s: unexpected parsed profile %+v", transport, parsed)
 		}
-		if transport == "yandex" {
-			// Current Android parseTransportName("yandex") falls to DYNAMIC;
-			// empty raw value is what decodes to ManualTransport.YANDEX.
-			rawLink, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(res.Link, androidImportPrefix))
-			var raw map[string]interface{}
-			if err := json.Unmarshal(rawLink, &raw); err != nil || raw["transport"] != "" {
-				t.Fatalf("yandex raw transport must be empty for Android parser, got %v", raw["transport"])
-			}
-		}
-		if parsed.KeyToken != "" || parsed.ControlURL != "" || parsed.MaxToken != "" || parsed.GuestTokens != "" || parsed.E2EEncryption {
+		if parsed.KeyToken != "" || parsed.ControlURL != "" || parsed.GuestTokens != "" || parsed.E2EEncryption {
 			t.Fatalf("%s: unexpected sensitive field in client payload: %+v", transport, parsed)
 		}
 	}
@@ -142,22 +132,25 @@ func TestBuildClientLinkIgnoresServerEgressSecrets(t *testing.T) {
 
 func TestBuildClientLinkRefusesUnconfirmedProfiles(t *testing.T) {
 	cases := []Profile{
-		{Name: "MAX", Transport: "oneme", URL: "http://#", MaxToken: "secret", MaxUID: 42},
-		{Name: "Direct", Transport: "direct", URL: "http://#", Params: map[string]interface{}{"listen": "127.0.0.1:0"}},
-		{Name: "Multi", Transport: "yandex_multistream", DocURLs: []string{"https://example.invalid/a", "https://example.invalid/b"}},
+		{Name: "Yandex", Transport: "yandex", URL: "https://example.invalid/doc"},
+		{Name: "Volga", Transport: "vyandex", URL: "https://example.invalid/doc"},
+		{Name: "Boards", Transport: "boards", URL: "https://example.invalid/board"},
+		{Name: "MAX", Transport: "oneme", URL: "http://#"},
+		{Name: "Direct", Transport: "direct", URL: "http://#"},
+		{Name: "Multi", Transport: "yandex_multistream", URL: "https://example.invalid/a"},
 		{Name: "Dion session", Transport: "dion", URL: "https://example.invalid/room", Session: "secret-session"},
 		{Name: "Dion tokens", Transport: "dion", URL: "https://example.invalid/room", Tokens: "secret-tokens"},
 		{Name: "Dion key", Transport: "dion", URL: "https://example.invalid/room", KeyToken: "secret-key"},
 		{Name: "Dion e2e", Transport: "dion", URL: "https://example.invalid/room", E2EEncryption: true, KeyToken: "secret-key"},
 		{Name: "Dion extra param", Transport: "dion", URL: "https://example.invalid/room", Params: map[string]interface{}{"token": "secret-token"}},
 		{Name: "OK", Transport: "ok", URL: "https://example.invalid/x", KeyToken: "secret", Params: map[string]interface{}{"listen": "127.0.0.1:0"}},
-		{Name: "Yandex empty", Transport: "yandex", URL: ""},
 		{Name: "Bitrix call", Transport: "bitrix-call", URL: "https://example.invalid/call"},
 		{Name: "Script", Transport: "script", URL: "https://example.invalid/x", ScriptPath: "C:/secret/flux", ScriptPubkey: "secret"},
 		{Name: "Bitrix tokens", Transport: "bitrix", URL: "https://example.invalid/board", Tokens: "secret-tokens"},
 		{Name: "Pruffme session", Transport: "pruffme", URL: "https://example.invalid/room", Session: "secret-session"},
 		{Name: "Avito cookies", Transport: "avito", URL: "https://example.invalid/item", AvitoCookies: "secret-cookies"},
 		{Name: "Legacy codec", Transport: "dion", URL: "https://example.invalid/room", Codec: "legacy"},
+		{Name: "Empty URL", Transport: "dion", URL: ""},
 	}
 	for _, p := range cases {
 		res := BuildClientLink(p)
@@ -176,26 +169,20 @@ func TestBuildClientLinkRefusesUnconfirmedProfiles(t *testing.T) {
 }
 
 type androidProfileContract struct {
-	Name            string
-	Mode            string
-	ControlURL      string
-	KeyToken        string
-	Transport       string
-	ScriptID        string
-	DocURL          string
-	DocURLs         []string
-	GuestTokens     string
-	DionMode        string
-	DionGuests      int
-	DionTurnSource  string
-	MaxToken        string
-	MaxUID          int64
-	MTU             int
-	DNSUpstream     string
-	ForceBootstrap  string
-	AutoReconnect   bool
-	E2EEncryption   bool
-	hasDocURLsArray bool
+	Name           string
+	Mode           string
+	ControlURL     string
+	KeyToken       string
+	Transport      string
+	ScriptID       string
+	DocURL         string
+	GuestTokens    string
+	DionGuests     int
+	MTU            int
+	DNSUpstream    string
+	ForceBootstrap string
+	AutoReconnect  bool
+	E2EEncryption  bool
 }
 
 // androidProfileDeepLinkParse is an independent, reproducible contract test
@@ -231,43 +218,22 @@ func androidProfileDeepLinkParse(link string) (androidProfileContract, bool) {
 	if obj["mode"] == "manual" {
 		mode = "manual"
 	}
-	if transport == "mailru" || transport == "boards" {
+	if transport == "mailru" {
 		mode = "manual"
 	}
 	name, _ := obj["name"].(string)
 	controlURL, _ := obj["control_url"].(string)
 	keyToken, _ := obj["key_token"].(string)
 	docURL, _ := obj["doc_url"].(string)
-	maxToken, _ := obj["max_token"].(string)
-	if _, exists := obj["doc_urls"]; exists {
-		arr, ok := obj["doc_urls"].([]interface{})
-		if !ok {
-			return out, false
-		}
-		out.hasDocURLsArray = true
-		for _, v := range arr {
-			s, ok := v.(string)
-			if !ok {
-				return out, false
-			}
-			out.DocURLs = append(out.DocURLs, s)
-		}
-	}
-	dionMode := "guest"
-	if v, _ := obj["dion_mode"].(string); v == "turn" {
-		dionMode = "turn"
-	}
 	dionGuests := 1
-	if v, ok := obj["dion_guests"].(float64); ok && (int(v) == 2 || int(v) == 4) {
+	if v, ok := obj["dion_guests"].(float64); ok {
 		dionGuests = int(v)
-	}
-	dionTurnSource := "dion"
-	if v, _ := obj["dion_turn_source"].(string); v == "control" {
-		dionTurnSource = "control"
-	}
-	maxUID := int64(0)
-	if v, ok := obj["max_uid"].(float64); ok {
-		maxUID = int64(v)
+		if dionGuests < 1 {
+			dionGuests = 1
+		}
+		if dionGuests > 4 {
+			dionGuests = 4
+		}
 	}
 	mtu := 1400
 	if v, ok := obj["mtu"].(float64); ok {
@@ -286,9 +252,8 @@ func androidProfileDeepLinkParse(link string) (androidProfileContract, bool) {
 	if v, ok := obj["e2e_encryption"].(bool); ok {
 		e2e = v
 	}
-	if transport == "mailru" || transport == "boards" || transport == "telemost" || transport == "dion" ||
-		transport == "ktalk" || transport == "cupsonline" || transport == "avito" || transport == "bitrix" ||
-		transport == "pruffme" {
+	if transport == "mailru" || transport == "telemost" || transport == "dion" ||
+		transport == "ktalk" || transport == "cupsonline" || transport == "avito" {
 		e2e = false
 	}
 	guestTokens, _ := obj["client_tokens"].(string)
@@ -298,19 +263,20 @@ func androidProfileDeepLinkParse(link string) (androidProfileContract, bool) {
 	}
 	out = androidProfileContract{
 		Name: name, Mode: mode, ControlURL: controlURL, KeyToken: keyToken,
-		Transport: transport, ScriptID: scriptID, DocURL: docURL, DocURLs: out.DocURLs,
-		GuestTokens: guestTokens, DionMode: dionMode, DionGuests: dionGuests,
-		DionTurnSource: dionTurnSource, MaxToken: maxToken, MaxUID: maxUID,
+		Transport: transport, ScriptID: scriptID, DocURL: docURL,
+		GuestTokens: guestTokens, DionGuests: dionGuests,
 		MTU: mtu, DNSUpstream: dns, ForceBootstrap: forceBootstrap,
-		AutoReconnect: autoReconnect, E2EEncryption: e2e, hasDocURLsArray: out.hasDocURLsArray,
+		AutoReconnect: autoReconnect, E2EEncryption: e2e,
 	}
 	return out, true
 }
 
 func androidParseTransportName(name string) (string, bool) {
 	switch name {
-	case "volga", "max", "yandex_multistream", "mailru", "boards", "mts", "telemost", "dion", "ktalk", "cupsonline", "avito", "bitrix", "pruffme", "ok", "script":
+	case "mailru", "mts", "telemost", "dion", "ktalk", "cupsonline", "avito", "bitrix", "pruffme", "ok", "script":
 		return name, true
+	case "yandex", "vyandex", "volga", "max", "oneme", "direct", "yandex_multistream", "boards", "legacy":
+		return "legacy", false
 	}
 	if name != "" {
 		valid := len(name) <= 64
@@ -324,5 +290,5 @@ func androidParseTransportName(name string) (string, bool) {
 			return "dynamic", true
 		}
 	}
-	return "yandex", true
+	return "dion", true
 }

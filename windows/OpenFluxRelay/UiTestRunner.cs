@@ -252,10 +252,12 @@ namespace OpenFluxRelay
             Check("form.validation-url-required", !window.ProfileSaveEnabledForTest);
             window.FillProfileForTest("Дом", "dion", "https://example.invalid/room", false);
             Check("form.validation-url-present", window.ProfileSaveEnabledForTest);
-            window.FillOnemeForTest("MAX тест", "tok", "", "");
-            Check("form.validation-oneme-uid", !window.ProfileSaveEnabledForTest);
-            window.FillOnemeForTest("MAX тест", "tok", "42", "");
-            Check("form.validation-oneme-complete", window.ProfileSaveEnabledForTest);
+            window.FillOkForTest("OK test", "127.0.0.1:0", "");
+            Check("form.validation-ok-key", !window.ProfileSaveEnabledForTest);
+            window.FillOkForTest("OK test", "", "localtestkey");
+            Check("form.validation-ok-listen", !window.ProfileSaveEnabledForTest);
+            window.FillOkForTest("OK test", "127.0.0.1:0", "localtestkey");
+            Check("form.validation-ok-complete", window.ProfileSaveEnabledForTest);
 
             // Save DION profile through UI.
             window.FillProfileForTest("Дом", "dion", "https://example.invalid/room", false);
@@ -271,13 +273,13 @@ namespace OpenFluxRelay
             window.FocusCreateButtonForTest();
             window.OpenProfileEditorForTest();
             await Task.Delay(160);
-            window.FillProfileForTest("Локальный", "direct", "127.0.0.1:" + localPort, false);
+            window.FillOkForTest("Локальный", "127.0.0.1:" + localPort, "localtestkey");
             window.SaveProfileForTest();
             await Task.Delay(160);
             window.FocusCreateButtonForTest();
             window.OpenProfileEditorForTest();
             await Task.Delay(160);
-            window.FillProfileForTest("Ошибка", "direct", "127.0.0.1:99999", false);
+            window.FillOkForTest("Ошибка", "127.0.0.1:99999", "localtestkey");
             window.SaveProfileForTest();
             await Task.Delay(160);
             Check("profiles.three-created", window.ProfileNamesForTest.SequenceEqual(new[] { "Дом", "Локальный", "Ошибка" }), string.Join(",", window.ProfileNamesForTest));
@@ -340,8 +342,7 @@ namespace OpenFluxRelay
                 JsonUtil.GetString(decodedClip, "doc_url") == "https://example.invalid/room" &&
                 JsonUtil.GetString(decodedClip, "control_url") == "" &&
                 JsonUtil.GetString(decodedClip, "key_token") == "" &&
-                JsonUtil.GetString(decodedClip, "max_token") == "" &&
-                JsonUtil.GetInt(decodedClip, "max_uid", -1) == 0 &&
+                !decodedClip.ContainsKey("max_token") && !decodedClip.ContainsKey("max_uid") &&
                 JsonUtil.GetInt(decodedClip, "mtu", 0) == 1400 &&
                 JsonUtil.GetString(decodedClip, "dns_upstream") == "77.88.8.8" &&
                 JsonUtil.GetBool(decodedClip, "auto_reconnect") &&
@@ -372,10 +373,10 @@ namespace OpenFluxRelay
             var copyOut = window2.Motion.Records.LastOrDefault(r => r.Name == "copy-confirm-out");
             Check("motion.copy-out-spec", copyOut != null && Math.Abs(copyOut.DurationMs - 120) < 0.01 && copyOut.Curve == "Linear", copyOut == null ? "none" : copyOut.DurationMs + ":" + copyOut.Curve);
 
-            // Direct profile start -> ready -> stop with real core/CLI.
+            // Local OK listener profile start -> ready -> stop with real core/CLI.
             window2.SelectForTest(local.Id);
             await Task.Delay(100);
-            Check("clientlink.unavailable-for-direct", !window2.CopyButtonEnabledForTest && !string.IsNullOrWhiteSpace(window2.CopyTooltipForTest), "tooltip=" + window2.CopyTooltipForTest);
+            Check("clientlink.unavailable-for-ok", !window2.CopyButtonEnabledForTest && !string.IsNullOrWhiteSpace(window2.CopyTooltipForTest), "tooltip=" + window2.CopyTooltipForTest);
             int routeStartRec = window2.Motion.Records.Count;
             window2.StartForTest();
             bool running = await WaitUntil(() => window2.StatusTextForTest == "Работает" && window2.HasActiveForTest, 8000);

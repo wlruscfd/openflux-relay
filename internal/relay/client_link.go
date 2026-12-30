@@ -34,8 +34,6 @@ type AndroidProfileLinkPayload struct {
 	KeyToken          string `json:"key_token"`
 	Transport         string `json:"transport"`
 	DocURL            string `json:"doc_url"`
-	MaxToken          string `json:"max_token"`
-	MaxUID            int64  `json:"max_uid"`
 	MTU               int    `json:"mtu"`
 	DNSUpstream       string `json:"dns_upstream"`
 	ForceBootstrapDNS string `json:"force_bootstrap_dns"`
@@ -59,18 +57,9 @@ func BuildClientLink(p Profile) ClientLinkResult {
 	clientTransport := ""
 	rawTransport := ""
 	switch p.Transport {
-	case "dion", "ktalk", "mts", "telemost", "boards", "mailru", "cupsonline", "avito":
+	case "dion", "ktalk", "mts", "telemost", "mailru", "cupsonline", "avito":
 		clientTransport = p.Transport
 		rawTransport = p.Transport
-	case "vyandex":
-		clientTransport = "volga"
-		rawTransport = "volga"
-	case "yandex":
-		// Current Android parseTransportName() has no explicit "yandex" case;
-		// "yandex" falls through the DYNAMIC regex, while an empty raw value
-		// maps to ManualTransport.YANDEX. Emit what the actual parser accepts.
-		clientTransport = "yandex"
-		rawTransport = ""
 	case "script":
 		// Only the simple embedded bitrix/pruffme manual profiles have a
 		// confirmed Android ManualTransport name. Script params, sessions and
@@ -83,12 +72,6 @@ func BuildClientLink(p Profile) ClientLinkResult {
 		} else {
 			return ClientLinkResult{Reason: "для script-профилей формат клиентской ссылки не подтверждён"}
 		}
-	case "direct":
-		return ClientLinkResult{Reason: "direct — локальный тестовый транспорт без подтверждённого клиентского формата"}
-	case "yandex_multistream":
-		return ClientLinkResult{Reason: "yandex_multistream требует нескольких doc_urls, простой формат doc_url не подтверждён"}
-	case "oneme":
-		return ClientLinkResult{Reason: "MAX использует токен аккаунта exit; передавать его в клиентскую ссылку нельзя"}
 	case "ok":
 		return ClientLinkResult{Reason: "OK требует listen/секрет; формат клиентской ссылки не подтверждён"}
 	default:
@@ -104,9 +87,9 @@ func BuildClientLink(p Profile) ClientLinkResult {
 	if !clientParamsAreSafe(p.Params, allowNameParam) {
 		return ClientLinkResult{Reason: "профиль содержит параметры или секреты, которых нет в подтверждённом клиентском формате"}
 	}
-	if p.MaxToken != "" || p.MaxUID != 0 || p.KeyToken != "" || p.Session != "" || p.Tokens != "" ||
+	if p.KeyToken != "" || p.Session != "" || p.Tokens != "" ||
 		p.AvitoCookies != "" || p.OKAuthToken != "" || p.OKCookies != "" || p.E2EEncryption ||
-		p.ScriptPath != "" || p.ScriptPubkey != "" || len(p.DocURLs) > 0 || p.YandexCookiesFile != "" ||
+		p.ScriptPath != "" || p.ScriptPubkey != "" ||
 		(p.ScriptID != "" && p.Transport != "script") ||
 		(p.Transport != "script" && p.ScriptName != "") ||
 		(p.Transport == "script" && p.ScriptName != "" && p.ScriptName != p.ScriptID) {
@@ -127,8 +110,6 @@ func BuildClientLink(p Profile) ClientLinkResult {
 		KeyToken:          "",
 		Transport:         rawTransport,
 		DocURL:            strings.TrimSpace(p.URL),
-		MaxToken:          "",
-		MaxUID:            0,
 		MTU:               mtu,
 		DNSUpstream:       androidDefaultDNS,
 		ForceBootstrapDNS: "",
@@ -191,31 +172,28 @@ func parseAndroidClientLink(link string) (AndroidProfileLinkPayload, bool) {
 	if payload.Mode != "manual" {
 		return empty, false
 	}
-	// Mirrors current Android parseTransportName(): direct cases, any non-empty
-	// [A-Za-z0-9_-]{1,64} falls to DYNAMIC, everything else (including empty)
-	// is YANDEX.
-	canonical := "yandex"
+	// Mirrors current Android parseTransportName(): any valid dynamic id
+	// (including removed and script transports) is not a simple manual
+	// profile, while empty/unknown names fall back to the DION default.
+	canonical := ""
 	switch payload.Transport {
-	case "volga", "max", "yandex_multistream", "mailru", "boards", "mts", "telemost",
-		"dion", "ktalk", "cupsonline", "avito", "bitrix", "pruffme", "ok", "script":
+	case "mailru", "mts", "telemost", "dion", "ktalk", "cupsonline", "avito", "bitrix", "pruffme", "ok", "script":
 		canonical = payload.Transport
 	case "":
-		canonical = "yandex"
+		canonical = "dion"
 	default:
 		if androidDynamicTransportID(payload.Transport) {
 			return empty, false
 		}
-		canonical = "yandex"
+		canonical = "dion"
 	}
 	switch canonical {
-	case "yandex", "volga", "mailru", "boards", "mts", "telemost", "dion", "ktalk",
-		"cupsonline", "avito", "bitrix", "pruffme":
+	case "mailru", "mts", "telemost", "dion", "ktalk", "cupsonline", "avito", "bitrix", "pruffme":
 	default:
 		return empty, false
 	}
 	payload.Transport = canonical
-	if payload.ControlURL != "" || payload.KeyToken != "" || payload.MaxToken != "" || payload.MaxUID != 0 ||
-		payload.ForceBootstrapDNS != "" {
+	if payload.ControlURL != "" || payload.KeyToken != "" || payload.ForceBootstrapDNS != "" {
 		return empty, false
 	}
 	if strings.TrimSpace(payload.DocURL) == "" {

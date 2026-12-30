@@ -29,10 +29,8 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-func TestControlLifecycleDirect(t *testing.T) {
-	port := freeLocalPort(t)
-	portText := itoa(port)
-	profile := `{"transport":"direct","url":"http://#","params":{"listen":"127.0.0.1:` + portText + `"}}`
+func TestControlLifecycleMockTransport(t *testing.T) {
+	profile := mockScriptProfileJSON(t, t.TempDir())
 	start, _ := json.Marshal(map[string]any{"command": "start", "mode": "direct", "profile": json.RawMessage(profile)})
 	pr, pw := io.Pipe()
 	var out, errOut syncBuffer
@@ -65,7 +63,7 @@ func TestControlLifecycleDirect(t *testing.T) {
 	if !strings.Contains(out.String(), `"event":"stopped"`) {
 		t.Fatalf("missing stopped event: %q", out.String())
 	}
-	if !strings.Contains(out.String(), `"transport":"direct"`) || !strings.Contains(out.String(), `"egress":"direct"`) {
+	if !strings.Contains(out.String(), `"transport":"script"`) || !strings.Contains(out.String(), `"egress":"direct"`) {
 		t.Fatalf("missing ready details: %q", out.String())
 	}
 }
@@ -87,7 +85,7 @@ func TestControlStartErrorDoesNotLeakSecret(t *testing.T) {
 }
 
 func TestControlNaiveMissingLink(t *testing.T) {
-	profile := `{"transport":"direct","url":"http://#","params":{"listen":"127.0.0.1:1"}}`
+	profile := mockScriptProfileJSON(t, t.TempDir())
 	start, _ := json.Marshal(map[string]any{"command": "start", "mode": "naive", "profile": json.RawMessage(profile)})
 	var out, errOut bytes.Buffer
 	code := run(context.Background(), []string{"control"}, strings.NewReader(string(start)+"\n"), &out, &errOut)
@@ -103,8 +101,7 @@ func TestControlNaiveFailClosedWithRealSingBox(t *testing.T) {
 	if os.Getenv("OPENFLUX_RELAY_SINGBOX_TEST") != "1" {
 		t.Skip("set OPENFLUX_RELAY_SINGBOX_TEST=1 to run with the real sing-box binary")
 	}
-	port := freeLocalPort(t)
-	profile := `{"transport":"direct","url":"http://#","params":{"listen":"127.0.0.1:` + itoa(port) + `"},"naive_link":"quic://user:supersecret@127.0.0.1:4443#x"}`
+	profile := strings.TrimSuffix(mockScriptProfileJSON(t, t.TempDir()), "}") + `,"naive_link":"quic://user:supersecret@127.0.0.1:4443#x"}`
 	start, _ := json.Marshal(map[string]any{"command": "start", "mode": "naive", "profile": json.RawMessage(profile)})
 	pr, pw := io.Pipe()
 	var out, errOut syncBuffer

@@ -25,14 +25,11 @@ type Profile struct {
 	Transport          string                 `json:"transport"`
 	URL                string                 `json:"url,omitempty"`
 	DocURL             string                 `json:"doc_url,omitempty"`
-	DocURLs            []string               `json:"doc_urls,omitempty"`
 	Params             map[string]interface{} `json:"params,omitempty"`
 	Codec              string                 `json:"codec,omitempty"`
 	MTU                int                    `json:"mtu,omitempty"`
 	Mode               string                 `json:"mode,omitempty"`
 	ExitMode           string                 `json:"exit_mode,omitempty"`
-	MaxToken           string                 `json:"max_token,omitempty"`
-	MaxUID             int64                  `json:"max_uid,omitempty"`
 	KeyToken           string                 `json:"key_token,omitempty"`
 	OKAuthToken        string                 `json:"ok_auth_token,omitempty"`
 	OKCookies          string                 `json:"ok_cookies,omitempty"`
@@ -46,7 +43,6 @@ type Profile struct {
 	Session            string                 `json:"session,omitempty"`
 	E2EEncryption      bool                   `json:"e2e_encryption,omitempty"`
 	NaiveLink          string                 `json:"naive_link,omitempty"`
-	YandexCookiesFile  string                 `json:"yandex_cookies_file,omitempty"`
 	NaiveProfileInline string                 `json:"naive_profile,omitempty"`
 	PackageOnly        bool                   `json:"-"`
 }
@@ -167,13 +163,7 @@ func profileFromShareLink(link string) (Profile, error) {
 		return Profile{}, errors.New("standalone exit needs a profile with exactly one classic transport")
 	}
 	t := cfg.Transports[0]
-	p := Profile{Transport: t.Type}
-	if t.Type == "direct" {
-		p.URL = "http://#"
-		p.Params = map[string]interface{}{"listen": t.Dial, "is_exit": true}
-	} else {
-		p.URL = t.URL
-	}
+	p := Profile{Transport: t.Type, URL: t.URL}
 	if cfg.Codec != "" {
 		p.Codec = cfg.Codec
 	}
@@ -245,12 +235,6 @@ func profileFromConf(text string) (Profile, error) {
 		}
 		p.Params = params
 	}
-	if v := vals["max_token"]; v != "" {
-		p.MaxToken = v
-	}
-	if v := vals["max_uid"]; v != "" {
-		p.MaxUID, _ = strconv.ParseInt(v, 10, 64)
-	}
 	if v := vals["key_token"]; v != "" {
 		p.KeyToken = v
 	}
@@ -278,13 +262,9 @@ func profileFromConf(text string) (Profile, error) {
 func normalizeProfile(p *Profile) error {
 	p.Transport = strings.ToLower(strings.TrimSpace(p.Transport))
 	if p.Transport == "" {
-		p.Transport = "yandex"
+		p.Transport = "dion"
 	}
 	switch p.Transport {
-	case "volga", "yandex_volga":
-		p.Transport = "vyandex"
-	case "max":
-		p.Transport = "oneme"
 	case "bitrix", "pruffme", "bitrix-call":
 		p.PackageOnly = true
 		p.ScriptID = p.Transport
@@ -304,16 +284,6 @@ func normalizeProfile(p *Profile) error {
 	}
 	if p.ExitMode != "" && p.Mode == "" {
 		p.Mode = p.ExitMode
-	}
-	if p.MaxToken != "" {
-		if _, ok := p.Params["token"]; !ok {
-			p.Params["token"] = p.MaxToken
-		}
-	}
-	if p.MaxUID != 0 {
-		if _, ok := p.Params["uid"]; !ok {
-			p.Params["uid"] = strconv.FormatInt(p.MaxUID, 10)
-		}
 	}
 	if p.AvitoCookies != "" {
 		if _, ok := p.Params["cookies"]; !ok {
@@ -365,7 +335,7 @@ func normalizeProfile(p *Profile) error {
 
 func (p Profile) Validate() error {
 	switch p.Transport {
-	case "yandex", "vyandex", "boards", "mailru", "cupsonline", "avito", "telemost", "ktalk", "dion", "oneme", "ok", "direct", "script", "mts", "yandex_multistream":
+	case "mailru", "cupsonline", "avito", "telemost", "ktalk", "dion", "ok", "script", "mts":
 	default:
 		return fmt.Errorf("unsupported transport %q", p.Transport)
 	}

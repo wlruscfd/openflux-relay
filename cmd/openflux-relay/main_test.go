@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,25 +19,12 @@ func writeSecureTempFile(t *testing.T, dir, name, data string) string {
 	return p
 }
 
-func freeLocalPort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	ln.Close()
-	return port
-}
-
 func TestNaiveCLIFailClosedAndExplicitFallback(t *testing.T) {
 	if os.Getenv("OPENFLUX_RELAY_SINGBOX_TEST") != "1" {
 		t.Skip("set OPENFLUX_RELAY_SINGBOX_TEST=1 to run with the real sing-box binary")
 	}
 	dir := t.TempDir()
-	port := freeLocalPort(t)
-	prof, _ := json.Marshal(map[string]interface{}{"transport": "direct", "params": map[string]interface{}{"listen": "127.0.0.1:" + itoa(port)}})
-	profilePath := writeSecureTempFile(t, dir, "transport.json", string(prof))
+	profilePath := writeSecureTempFile(t, dir, "transport.json", mockScriptProfileJSON(t, dir))
 	naivePath := writeSecureTempFile(t, dir, "naive.txt", "quic://user:secretpass@127.0.0.1:4443#test")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -76,9 +61,7 @@ func TestNaiveCLILifecycleWithRealSingBox(t *testing.T) {
 		t.Skip("set OPENFLUX_RELAY_SINGBOX_TEST=1 to run with the real sing-box binary")
 	}
 	dir := t.TempDir()
-	port := freeLocalPort(t)
-	prof, _ := json.Marshal(map[string]interface{}{"transport": "direct", "params": map[string]interface{}{"listen": "127.0.0.1:" + itoa(port)}})
-	profilePath := writeSecureTempFile(t, dir, "transport.json", string(prof))
+	profilePath := writeSecureTempFile(t, dir, "transport.json", mockScriptProfileJSON(t, dir))
 	naivePath := writeSecureTempFile(t, dir, "naive.txt", "quic://user:secretpass@127.0.0.1:4443#test")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -105,19 +88,4 @@ func TestRejectInlineSecretInArgs(t *testing.T) {
 	if code != 2 || strings.Contains(errOut.String(), "secret@example.com") {
 		t.Fatalf("inline secret must be rejected without echo: code=%d stderr=%q", code, errOut.String())
 	}
-}
-
-func itoa(n int) string {
-	const digits = "0123456789"
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = digits[n%10]
-		n /= 10
-	}
-	return string(b[i:])
 }

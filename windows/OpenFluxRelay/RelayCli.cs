@@ -35,7 +35,7 @@ namespace OpenFluxRelay
     {
         private static readonly Regex QuicUri = new Regex(@"(?i)\b(naive\+quic|quic)://[^\s""']+", RegexOptions.Compiled);
         private static readonly Regex OpenFluxUri = new Regex(@"(?i)\bopenflux://[^\s""']+", RegexOptions.Compiled);
-        private static readonly Regex KeyValue = new Regex(@"(?i)\b(token|password|secret|key_token|max_token|naive_link|session|tokens)\s*[=:]\s*[^\s,;""']+", RegexOptions.Compiled);
+        private static readonly Regex KeyValue = new Regex(@"(?i)\b(token|password|secret|key_token|naive_link|session|tokens)\s*[=:]\s*[^\s,;""']+", RegexOptions.Compiled);
         private static readonly Regex QuerySecret = new Regex(@"(?i)([?&](?:token|key|secret|password)=)[^&\s]+", RegexOptions.Compiled);
 
         public static string Clean(string text)

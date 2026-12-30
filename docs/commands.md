@@ -15,16 +15,17 @@ URL, JSON и любые секреты нельзя передавать арг�
 WinDivert). Стандартные ограничения gVisor сохраняются, включая отклонение loopback-адресов
 в качестве пункта назначения на боевом маршруте.
 
-Поддерживаются штатные транспорты публичного registry: `yandex`, `vyandex` (`volga`),
-`boards`, `mailru`, `cupsonline`, `avito`, `telemost`, `ktalk`, `dion`, `oneme` (`max`),
-`ok`, `direct`, `script`, `mts`, `yandex_multistream`; официально подписанные встроенные
-script-пакеты `bitrix`, `pruffme`, `bitrix-call` проверяются по подписи проекта.
+Поддерживаются штатные транспорты публичного registry: `mailru`, `cupsonline`, `avito`,
+`telemost`, `ktalk`, `dion`, `ok`, `script`, `mts`. Транспорт по умолчанию — `dion`.
+Официально подписанные встроенные script-пакеты `bitrix` (1.1.4), `pruffme` (1.3.2) и
+`bitrix-call` (1.5.4) проверяются по подписи проекта. Удалённые транспорты (`yandex`,
+`vyandex`/`volga`, `yandex_multistream`, `boards`, `oneme`/`max`, `direct`) в профилях
+отклоняются.
 
 Профиль может быть:
 
-- JSON в формате мобильного профиля OpenFlux (`transport`, `doc_url`, `max_token`,
-  `max_uid`, `doc_urls`, `tokens`, `session`, `avito_cookies`, `e2e_encryption`,
-  `key_token`, `mtu`, ...);
+- JSON в формате мобильного профиля OpenFlux (`transport`, `doc_url`, `tokens`,
+  `session`, `avito_cookies`, `e2e_encryption`, `key_token`, `mtu`, ...);
 - JSON с явными полями `transport`, `url`, `doc_url`, `params`, `codec`, `mtu`;
 - INI-подобным `.conf` с секцией `[Transport "..."]` (`Type`, `URL`, `Params`, ...);
 - простым `openflux://` профилем с одним классическим транспортом (negotiated/stream
@@ -90,7 +91,7 @@ stdout: {"event":"ready|log|error|stopped",...} (NDJSON)
 client-link --profile - читает профиль из stdin и печатает {"available":bool,"link":"openflux://import?data=...","reason":"..."}
 ```
 
-Формат `openflux://import?data=<base64url-json>` проверяется в `internal/relay` отдельным воспроизводимым контрактным тестом: JSON содержит только безопасные поля `name`, `mode` (`manual`), `control_url`, `key_token`, `transport`, `doc_url`, `max_token`, `max_uid`, `mtu`, `dns_upstream`, `force_bootstrap_dns`, `auto_reconnect`; base64url без паддинга; синтетический DION разбирается контрактным парсером, повторяющим `ProfileDeepLink.kt`, а также проверяется в Win GUI после реальной записи в буфер обмена.
+Формат `openflux://import?data=<base64url-json>` проверяется в `internal/relay` отдельным воспроизводимым контрактным тестом: JSON содержит только безопасные поля `name`, `mode` (`manual`), `control_url`, `key_token`, `transport`, `doc_url`, `mtu`, `dns_upstream`, `force_bootstrap_dns`, `auto_reconnect`; base64url без паддинга; синтетический DION разбирается контрактным парсером, повторяющим `ProfileDeepLink.kt`, а также проверяется в Win GUI после реальной записи в буфер обмена.
 
 ## `selftest`: сквозная локальная проверка выхода
 

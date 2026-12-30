@@ -50,7 +50,6 @@ namespace OpenFluxRelay
                     if (data.Servers == null) data.Servers = new List<ServerRecord>();
                     foreach (var p in data.Profiles)
                     {
-                        if (p.DocUrls == null) p.DocUrls = new List<string>();
                         if (string.IsNullOrEmpty(p.Egress)) p.Egress = "pc";
                     }
                     Data = data;
