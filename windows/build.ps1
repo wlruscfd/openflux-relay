@@ -11,11 +11,7 @@ $OutputDir = (Resolve-Path $OutputDir).Path
 $guiSource = Join-Path $repo 'windows\OpenFluxRelay'
 
 $go = (Get-Command go -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
-if (-not $go) {
-    $candidate = 'D:\acheck\go-sdk\go\bin\go.exe'
-    if (Test-Path $candidate) { $go = $candidate }
-}
-if (-not $go) { throw 'Go toolchain not found (go in PATH or D:\acheck\go-sdk\go\bin\go.exe).' }
+if (-not $go) { throw 'Go toolchain not found (add go to PATH).' }
 
 $csc = $null
 $vsRoots = @(

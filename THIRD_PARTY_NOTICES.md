@@ -2,7 +2,7 @@
 
 `internal/openflux/` is a source copy of selected public packages from OpenFlux public
 release commit `5f59937e95c5e8796c678b3244bec48e5db063ba` (2026-12-25), synced to
-`r3/public-wave-a` commit `d031a60d0866f448e31ce7b71fe919746d79ee3a` (2026-12-30):
+`openflux-server` `main` commit `d031a60d0866f448e31ce7b71fe919746d79ee3a` (2026-12-30):
 
 - `transport/` and its public transport packages (`registry`, `dion`, `ktalk`, `ktalktls`,
   `yandex` (Telemost only), `mts`, `mailru`, `cupsonline`, `avito`, `okrelay`, `okturn`,
